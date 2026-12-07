@@ -29,7 +29,8 @@ import {
     Wallet,
     Bell,
     Star,
-    Globe
+    Globe,
+    Mail
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "./ui/Toast";
@@ -406,7 +407,7 @@ export function DashboardSidebar() {
                 ]
             },
             { label: "Profile Settings", href: "/dashboard/planner/profile", icon: User },
-            { label: "Bookings", href: "/dashboard/planner#bookings", icon: Calendar },
+            { label: "Bookings", href: "/dashboard/planner/bookings", icon: Calendar },
             { label: "Messages", href: "/dashboard/messages", icon: MessageSquare },
             { label: "Settings", href: "/dashboard/settings", icon: Settings },
         ],
@@ -438,6 +439,7 @@ export function DashboardSidebar() {
             {
                 category: "SYSTEM SETTINGS",
                 items: [
+                    { label: "Email Templates", href: "/dashboard/admin/emails", icon: Mail },
                     { label: "Platform Settings", href: "/dashboard/admin#settings", icon: Settings },
                 ]
             }

@@ -584,14 +584,14 @@ export default function PlannerDashboard() {
                         <Sparkles size={120} />
                     </div>
                     <div className="space-y-2 relative z-10">
-                        <h2 className="text-3xl font-black tracking-tight text-white">Account Verification Required</h2>
-                        <p className="text-gray-400">To maintain trust on the Evently platform, please complete your professional planner verification by providing the following documents.</p>
+                        <h2 className="text-3xl font-black tracking-tight text-charcoal">Account Verification Required</h2>
+                        <p className="text-muted-foreground">To maintain trust on the Evently platform, please complete your professional planner verification by providing the following documents.</p>
                     </div>
                     <form onSubmit={handleKycSubmit} className="space-y-6 relative z-10">
                         <div className="space-y-4">
                             {kycRequirements.map(req => (
-                                <div key={req.id} className="space-y-2 p-4 bg-white/50 border border-border/50 backdrop-blur-md shadow-sm rounded-3xl border border-border">
-                                    <label className="text-sm font-bold text-gray-200 uppercase tracking-widest">{req.label} {req.required && <span className="text-red-400">*</span>}</label>
+                                <div key={req.id} className="space-y-2 p-4 bg-white/50 border border-border/50 backdrop-blur-md shadow-sm rounded-3xl">
+                                    <label className="text-sm font-bold text-charcoal uppercase tracking-widest">{req.label} {req.required && <span className="text-red-600">*</span>}</label>
                                     {req.type === 'file' ? (
                                         <Input
                                             type="file"
@@ -628,8 +628,8 @@ export default function PlannerDashboard() {
                         <Calendar size={32} className="text-yellow-500" />
                     </div>
                     <div className="space-y-2">
-                        <h2 className="text-2xl font-black text-white">Under Review</h2>
-                        <p className="text-gray-400 text-sm">Your verification documents have been received and are currently pending admin approval. You will be notified once complete.</p>
+                        <h2 className="text-2xl font-black text-charcoal">Under Review</h2>
+                        <p className="text-muted-foreground text-sm">Your verification documents have been received and are currently pending admin approval. You will be notified once complete.</p>
                     </div>
                 </Card>
             </div>
@@ -638,7 +638,7 @@ export default function PlannerDashboard() {
 
     return (
         <div className="space-y-12 animate-in fade-in duration-700">
-            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 bg-white/50 border border-border/50 backdrop-blur-md shadow-sm p-6 md:p-8 rounded-3xl border-charcoal/10 bg-charcoal text-cream/[0.02] shadow-2xl shadow-blue-500/5 hover:border-charcoal/10 transition-all duration-500 animate-in fade-in slide-in-from-top-4">
+            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 bg-white/60 border border-border/50 backdrop-blur-md p-6 md:p-8 rounded-3xl text-foreground shadow-xl shadow-charcoal/5 hover:border-charcoal/20 transition-all duration-500 animate-in fade-in slide-in-from-top-4">
                 <div className="flex-1 min-w-0">
                     <h1 className="text-3xl md:text-4xl font-black tracking-tight mb-2 truncate">
                         Welcome back, <span className="bg-gradient-to-r from-amber-400 to-amber-200 bg-clip-text text-transparent">{userName}</span>!
@@ -652,7 +652,7 @@ export default function PlannerDashboard() {
                         </Button>
                     </Link>
                     <Link href="/dashboard/planner/portfolio" className="w-full sm:w-auto">
-                        <Button className="bg-charcoal text-cream hover:bg-charcoal/90 w-full h-12 rounded-3xl font-bold shadow-lg shadow-xl shadow-charcoal/20">
+                        <Button className="bg-charcoal text-cream hover:bg-charcoal/90 w-full h-12 rounded-3xl font-bold shadow-xl shadow-charcoal/20">
                             Manage Portfolio
                         </Button>
                     </Link>
@@ -680,7 +680,7 @@ export default function PlannerDashboard() {
                         return (
                             <Card key={i} className={`p-6 flex flex-col justify-between group rounded-3xl animate-in fade-in slide-in-from-right-4 duration-500`} style={{ animationDelay: `${i * 100}ms` }}>
                                 <div className="flex items-center justify-between mb-4">
-                                    <div className="w-10 h-10 rounded-3xl bg-charcoal text-cream/10 flex items-center justify-center text-charcoal group-hover:bg-charcoal text-cream group-hover:text-white transition-all">
+                                    <div className="w-10 h-10 rounded-3xl bg-charcoal/10 flex items-center justify-center text-charcoal group-hover:bg-charcoal group-hover:text-cream transition-all">
                                         <Icon size={18} />
                                     </div>
                                     <span className={`text-[10px] font-black uppercase tracking-widest ${stat.change.startsWith('+') || stat.change.includes('★') ? 'text-green-500' : 'text-amber-600'}`}>
@@ -777,7 +777,7 @@ export default function PlannerDashboard() {
                         </div>
 
                         {/* Renewal Notice */}
-                        <div className="p-4 bg-charcoal/[] border border-charcoal/10 rounded-3xl flex items-center justify-between">
+                        <div className="p-4 bg-charcoal/5 border border-charcoal/10 rounded-3xl flex items-center justify-between">
                             <div className="flex items-center gap-3">
                                 <Calendar size={16} className="text-amber-600" />
                                 <span className="text-sm text-muted-foreground">
@@ -843,7 +843,12 @@ export default function PlannerDashboard() {
                 )}
 
                 <Card id="bookings" className="space-y-6" hover={false}>
-                    <h3 className="text-xl font-bold">Recent Bookings</h3>
+                    <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xl font-bold">Recent Bookings</h3>
+                        <Link href="/dashboard/planner/bookings" className="text-xs font-bold text-amber-700 hover:text-charcoal transition-colors">
+                            View All →
+                        </Link>
+                    </div>
                     <div className="space-y-4">
                         {isLoading ? (
                             <div className="space-y-4">
@@ -998,7 +1003,7 @@ export default function PlannerDashboard() {
                                     </div>
                                 ) : (
                                     <div className="flex gap-3">
-                                        <Button variant="outline" className="flex-1 border-red-500/20 text-red-400 hover:bg-red-500/5" onClick={() => setShowDeclineInput(true)} disabled={isUpdating}>
+                                        <Button variant="outline" className="flex-1 border-red-500/30 text-red-600 hover:bg-red-500/5" onClick={() => setShowDeclineInput(true)} disabled={isUpdating}>
                                             Decline Request
                                         </Button>
                                         <Button className="flex-1 bg-charcoal text-cream hover:bg-charcoal/90" onClick={() => handleStatusUpdate(selectedBooking.id, 'approved')} disabled={isUpdating}>
