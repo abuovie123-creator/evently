@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Send, MoreVertical, X, CheckCheck, Loader2, MessageSquare, Smile, ImageIcon, Plus, ArrowLeft } from "lucide-react";
+import { Send, MoreVertical, CheckCheck, Loader2, MessageSquare, Smile, ImageIcon, Plus, ArrowLeft } from "lucide-react";
 import { useChat, Message } from "@/lib/hooks/useChat";
+import { useToast } from "@/components/ui/Toast";
 
 interface ChatWindowProps {
     conversationId: string;
@@ -60,6 +61,8 @@ export function ChatWindow({
     onClose
 }: ChatWindowProps) {
     const { messages, sendMessage, broadcastTyping, otherPartyTyping, loading, markAsRead } = useChat(conversationId);
+    const { showToast } = useToast();
+    const [showMenu, setShowMenu] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
@@ -132,15 +135,40 @@ export function ChatWindow({
                 </div>
 
                 {/* More options */}
-                <button
-                    className="w-8 h-8 flex items-center justify-center rounded transition-colors"
-                    style={{ color: 'var(--muted-foreground)' }}
-                    onMouseEnter={e => (e.currentTarget as HTMLButtonElement).style.color = 'var(--charcoal)'}
-                    onMouseLeave={e => (e.currentTarget as HTMLButtonElement).style.color = 'var(--muted-foreground)'}
-                    aria-label="More options"
-                >
-                    <MoreVertical size={18} />
-                </button>
+                <div className="relative">
+                    <button
+                        onClick={() => setShowMenu(prev => !prev)}
+                        className="w-8 h-8 flex items-center justify-center rounded transition-colors"
+                        style={{ color: 'var(--muted-foreground)' }}
+                        onMouseEnter={e => (e.currentTarget as HTMLButtonElement).style.color = 'var(--charcoal)'}
+                        onMouseLeave={e => (e.currentTarget as HTMLButtonElement).style.color = 'var(--muted-foreground)'}
+                        aria-label="More options"
+                    >
+                        <MoreVertical size={18} />
+                    </button>
+                    {showMenu && (
+                        <>
+                            <div className="fixed inset-0 z-10" onClick={() => setShowMenu(false)} />
+                            <div
+                                className="absolute right-0 mt-2 w-44 rounded-lg shadow-lg z-20 py-1 overflow-hidden"
+                                style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
+                            >
+                                {onClose && (
+                                    <button
+                                        onClick={() => {
+                                            setShowMenu(false);
+                                            onClose();
+                                        }}
+                                        className="w-full text-left px-4 py-2.5 text-[10px] font-bold uppercase tracking-widest transition-colors hover:bg-black/5"
+                                        style={{ color: 'var(--charcoal)' }}
+                                    >
+                                        Close Conversation
+                                    </button>
+                                )}
+                            </div>
+                        </>
+                    )}
+                </div>
             </div>
 
             {/* ── Messages ───────────────────────────────────── */}
@@ -213,11 +241,39 @@ export function ChatWindow({
 
             {/* ── Input ──────────────────────────────────────── */}
             {/* Hidden file inputs — wired to the + and image buttons */}
-            <input ref={fileInputRef} type="file" className="hidden" accept="*/*" />
-            <input ref={imageInputRef} type="file" className="hidden" accept="image/*" />
+            <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                accept="*/*"
+                onChange={(e) => {
+                    if (e.target.files?.length) {
+                        showToast("File attachments are not supported yet.", "info");
+                        e.target.value = "";
+                    }
+                }}
+            />
+            <input
+                ref={imageInputRef}
+                type="file"
+                className="hidden"
+                accept="image/*"
+                onChange={(e) => {
+                    if (e.target.files?.length) {
+                        showToast("Image attachments are not supported yet.", "info");
+                        e.target.value = "";
+                    }
+                }}
+            />
 
             <ChatInput
-                onSendMessage={(content) => sendMessage(content, currentUserId)}
+                onSendMessage={async (content) => {
+                    const res = await sendMessage(content, currentUserId);
+                    if (!res.ok) {
+                        showToast(res.error || "Failed to send message", "error");
+                    }
+                    return res.ok;
+                }}
                 onTyping={broadcastTyping}
                 onAttach={() => fileInputRef.current?.click()}
                 onImage={() => imageInputRef.current?.click()}
@@ -272,20 +328,27 @@ function ChatInput({
     onAttach,
     onImage,
 }: {
-    onSendMessage: (content: string) => void;
+    onSendMessage: (content: string) => Promise<boolean>;
     onTyping: (typing: boolean) => void;
     onAttach: () => void;
     onImage: () => void;
 }) {
     const [input, setInput] = useState("");
+    const [sending, setSending] = useState(false);
     const [showEmoji, setShowEmoji] = useState(false);
 
-    const handleSend = () => {
-        if (!input.trim()) return;
-        onSendMessage(input.trim());
+    const handleSend = async () => {
+        const trimmed = input.trim();
+        if (!trimmed || sending) return;
+        setSending(true);
         setInput("");
         onTyping(false);
         setShowEmoji(false);
+        const ok = await onSendMessage(trimmed);
+        if (!ok) {
+            setInput(trimmed);
+        }
+        setSending(false);
     };
 
     const insertEmoji = (emoji: string) => {

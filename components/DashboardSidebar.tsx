@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -253,21 +253,18 @@ function SidebarContent({
                                 </div>
                             );
                         })}
-                    </div>
-                )}
 
-                {role === 'client' && (
-                    <div className="pt-4 mt-4 space-y-1">
-                        {externalLinks.length > 0 && (
-                            <div className="pt-6 px-4">
+                        {role === 'client' && externalLinks.length > 0 && (
+                            <div className="pt-2 animate-in fade-in slide-in-from-left-4 duration-500">
                                 <a
                                     href={externalLinks[0].url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="block p-4 border border-om-border/30 bg-surface/50 group hover:border-gold transition-all duration-500"
+                                    onClick={() => setIsMobileOpen(false)}
+                                    className="block p-4 rounded-xl border border-om-border/30 bg-surface/50 group hover:border-gold transition-all duration-500"
                                 >
                                     <div className="flex justify-between items-start mb-2">
-                                        <div className="p-2 border border-om-border/20 bg-cream group-hover:border-gold transition-colors">
+                                        <div className="p-2 rounded-lg border border-om-border/20 bg-cream group-hover:border-gold transition-colors">
                                             <ExternalLink size={14} className="text-charcoal/40 group-hover:text-gold" />
                                         </div>
                                         <ChevronRight size={14} className="text-charcoal/20 group-hover:text-gold group-hover:translate-x-1 transition-all" />
@@ -309,7 +306,7 @@ export function DashboardSidebar() {
     const [externalLinks, setExternalLinks] = useState<any[]>([]);
     const [menuSearch, setMenuSearch] = useState("");
 
-    const supabase = createClient();
+    const supabase = useMemo(() => createClient(), []);
 
     useEffect(() => {
         const init = async () => {
@@ -360,7 +357,7 @@ export function DashboardSidebar() {
 
                 const subscription = supabase
                     .channel('unread_messages')
-                    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => fetchUnread())
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => fetchUnread())
                     .subscribe();
 
                 return () => {

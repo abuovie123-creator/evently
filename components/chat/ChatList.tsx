@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search, MessageSquare } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Conversation } from "@/lib/hooks/useChat";
@@ -9,6 +9,7 @@ interface ChatListProps {
     currentUserId: string;
     onSelectConversation: (conversation: Conversation) => void;
     activeId?: string;
+    initialConvId?: string | null;
 }
 
 function formatTime(dateStr: string) {
@@ -21,13 +22,40 @@ function formatTime(dateStr: string) {
     return date.toLocaleDateString([], { month: 'short', day: 'numeric' }).toUpperCase();
 }
 
-export function ChatList({ currentUserId, onSelectConversation, activeId }: ChatListProps) {
+export function ChatList({ currentUserId, onSelectConversation, activeId, initialConvId }: ChatListProps) {
     const [conversations, setConversations] = useState<Conversation[]>([]);
+    const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState("");
-    const supabase = createClient();
+    const supabase = useMemo(() => createClient(), []);
+    const autoSelectedIdRef = useRef<string | null>(null);
+    const onSelectRef = useRef(onSelectConversation);
+    onSelectRef.current = onSelectConversation;
+    const activeIdRef = useRef<string | undefined>(activeId);
+    activeIdRef.current = activeId;
 
     useEffect(() => {
+        const fetchUnreadCounts = async (convIds: string[]) => {
+            if (convIds.length === 0) {
+                setUnreadCounts({});
+                return;
+            }
+            const { data: unreads } = await supabase
+                .from('messages')
+                .select('conversation_id')
+                .in('conversation_id', convIds)
+                .eq('is_read', false)
+                .neq('sender_id', currentUserId);
+
+            if (unreads) {
+                const counts: Record<string, number> = {};
+                unreads.forEach((m: any) => {
+                    counts[m.conversation_id] = (counts[m.conversation_id] || 0) + 1;
+                });
+                setUnreadCounts(counts);
+            }
+        };
+
         const fetchConversations = async () => {
             setLoading(true);
             const { data, error } = await supabase
@@ -47,12 +75,20 @@ export function ChatList({ currentUserId, onSelectConversation, activeId }: Chat
                     return {
                         ...conv,
                         other_party_name: otherParty?.full_name || otherParty?.username || 'Unknown',
-                        other_party_avatar: otherParty?.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherParty?.username}`,
+                        other_party_avatar: otherParty?.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherParty?.username || otherParty?.id || 'user'}`,
                         other_party_role: otherParty?.role,
                         other_party_last_seen: otherParty?.last_seen_at
                     };
                 });
                 setConversations(formatted);
+                await fetchUnreadCounts(formatted.map((c: Conversation) => c.id));
+                if (initialConvId && autoSelectedIdRef.current !== initialConvId) {
+                    const matched = formatted.find((c: Conversation) => c.id === initialConvId);
+                    if (matched) {
+                        autoSelectedIdRef.current = initialConvId;
+                        onSelectRef.current(matched);
+                    }
+                }
             }
             setLoading(false);
         };
@@ -79,8 +115,46 @@ export function ChatList({ currentUserId, onSelectConversation, activeId }: Chat
             })
             .subscribe();
 
-        return () => { supabase.removeChannel(subscription); };
-    }, [currentUserId, supabase]);
+        const messagesSub = supabase
+            .channel(`chatlist_messages:${currentUserId}`)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, (payload) => {
+                if (payload.eventType === 'INSERT') {
+                    const newMsg = payload.new as any;
+                    setConversations(prev => {
+                        const exists = prev.some(c => c.id === newMsg.conversation_id);
+                        if (!exists) return prev;
+                        const updated = prev.map(c =>
+                            c.id === newMsg.conversation_id
+                                ? { ...c, last_message: newMsg.content, last_message_at: newMsg.created_at }
+                                : c
+                        );
+                        return [...updated].sort((a, b) =>
+                            new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+                        );
+                    });
+                    if (newMsg.sender_id !== currentUserId && activeIdRef.current !== newMsg.conversation_id) {
+                        setUnreadCounts(prev => ({
+                            ...prev,
+                            [newMsg.conversation_id]: (prev[newMsg.conversation_id] || 0) + 1
+                        }));
+                    }
+                } else if (payload.eventType === 'UPDATE') {
+                    const updatedMsg = payload.new as any;
+                    if (updatedMsg.is_read && updatedMsg.sender_id !== currentUserId) {
+                        setConversations(prev => {
+                            fetchUnreadCounts(prev.map(c => c.id));
+                            return prev;
+                        });
+                    }
+                }
+            })
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(subscription);
+            supabase.removeChannel(messagesSub);
+        };
+    }, [currentUserId, supabase, initialConvId]);
 
     const filtered = conversations.filter(c =>
         c.other_party_name?.toLowerCase().includes(searchTerm.toLowerCase())
@@ -132,7 +206,7 @@ export function ChatList({ currentUserId, onSelectConversation, activeId }: Chat
                     <div className="p-12 text-center space-y-3">
                         <MessageSquare size={28} style={{ color: 'var(--border)', margin: '0 auto' }} />
                         <p className="text-[10px] tracking-widest uppercase" style={{ color: 'var(--muted-foreground)' }}>
-                            No conversations yet
+                            {conversations.length === 0 ? 'No conversations yet' : 'No matching conversations'}
                         </p>
                     </div>
                 ) : (
@@ -190,9 +264,19 @@ export function ChatList({ currentUserId, onSelectConversation, activeId }: Chat
                                             </span>
                                         )}
                                     </div>
-                                    <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
-                                        {conv.last_message || 'Begin conversation...'}
-                                    </p>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-[11px] truncate" style={{ color: 'var(--muted-foreground)' }}>
+                                            {conv.last_message || 'Begin conversation...'}
+                                        </p>
+                                        {(unreadCounts[conv.id] || 0) > 0 && (
+                                            <span
+                                                className="shrink-0 min-w-[18px] h-[18px] px-1.5 rounded-full text-[9px] font-bold flex items-center justify-center"
+                                                style={{ background: 'var(--charcoal)', color: 'var(--cream)' }}
+                                            >
+                                                {unreadCounts[conv.id] > 99 ? '99+' : unreadCounts[conv.id]}
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
                             </button>
                         );

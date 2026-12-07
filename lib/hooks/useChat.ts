@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
@@ -26,10 +26,9 @@ export interface Conversation {
 export function useChat(conversationId: string | null) {
     const [messages, setMessages] = useState<Message[]>([]);
     const [loading, setLoading] = useState(false);
-    const [isTyping, setIsTyping] = useState(false);
     const [otherPartyTyping, setOtherPartyTyping] = useState(false);
     const channelRef = useRef<RealtimeChannel | null>(null);
-    const supabase = createClient();
+    const supabase = useMemo(() => createClient(), []);
 
     const fetchMessages = useCallback(async () => {
         if (!conversationId) return;
@@ -46,8 +45,10 @@ export function useChat(conversationId: string | null) {
         setLoading(false);
     }, [conversationId, supabase]);
 
-    const sendMessage = async (content: string, senderId: string) => {
-        if (!conversationId || !content.trim()) return;
+    const sendMessage = async (content: string, senderId: string): Promise<{ ok: boolean; error?: string }> => {
+        if (!conversationId || !content.trim()) {
+            return { ok: false, error: 'Message cannot be empty' };
+        }
 
         const messageId = crypto.randomUUID();
         const newMessage: Message = {
@@ -77,8 +78,10 @@ export function useChat(conversationId: string | null) {
             console.error("Error details:", messageError.message, messageError.details, messageError.hint);
             // Revert optimistic update
             setMessages((prev) => prev.filter(m => m.id !== newMessage.id));
-            return;
+            return { ok: false, error: messageError.message };
         }
+
+        return { ok: true };
     };
 
     const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -115,11 +118,17 @@ export function useChat(conversationId: string | null) {
     };
 
     useEffect(() => {
-        if (!conversationId) return;
+        if (!conversationId) {
+            setMessages([]);
+            setOtherPartyTyping(false);
+            return;
+        }
 
+        setMessages([]);
+        setOtherPartyTyping(false);
         fetchMessages();
 
-        // Subscribe to New Messages
+        // Subscribe to New Messages and Read Receipt Updates
         const messageSubscription = supabase
             .channel(`messages:${conversationId}`)
             .on(
@@ -140,6 +149,21 @@ export function useChat(conversationId: string | null) {
                         );
                         return updated;
                     });
+                }
+            )
+            .on(
+                'postgres_changes',
+                {
+                    event: 'UPDATE',
+                    schema: 'public',
+                    table: 'messages',
+                    filter: `conversation_id=eq.${conversationId}`
+                },
+                (payload) => {
+                    const updatedMessage = payload.new as Message;
+                    setMessages((prev) =>
+                        prev.map(m => m.id === updatedMessage.id ? { ...m, ...updatedMessage } : m)
+                    );
                 }
             )
             .subscribe();
@@ -178,6 +202,13 @@ export function useChat(conversationId: string | null) {
             setMessages(prev => prev.map(m => 
                 (!m.is_read && m.sender_id !== userId) ? { ...m, is_read: true } : m
             ));
+            // Keep NotificationBell in sync when messages are read
+            await supabase
+                .from('notifications')
+                .update({ is_read: true })
+                .eq('user_id', userId)
+                .eq('type', 'message_new')
+                .eq('is_read', false);
         }
     }, [conversationId, supabase]);
 

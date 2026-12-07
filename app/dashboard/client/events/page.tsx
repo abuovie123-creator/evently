@@ -103,64 +103,62 @@ export default function ClientEventsPage() {
     }
 
     return (
-        <main className="space-y-10 animate-in fade-in duration-700 max-w-6xl mx-auto">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-8 border-b border-om-border/20 pb-8">
-                <div className="flex items-center gap-6">
-                    <Link href="/dashboard/client">
+        <main className="space-y-10 animate-in fade-in duration-700 max-w-6xl mx-auto w-full min-w-0">
+            <div className="flex flex-col gap-8 border-b border-om-border/20 pb-8">
+                <div className="flex items-center gap-4 sm:gap-6 min-w-0">
+                    <Link href="/dashboard/client" className="shrink-0">
                         <button className="h-12 w-12 rounded-xl p-0 flex items-center justify-center border border-om-border/30 text-charcoal hover:bg-charcoal hover:text-cream transition-all duration-700 bg-surface">
                             <ArrowLeft size={20} />
                         </button>
                     </Link>
-                    <div className="space-y-2">
-                        <h1 className="text-4xl md:text-5xl font-sans font-semibold tracking-tight text-charcoal leading-none">Your Events</h1>
+                    <div className="space-y-2 min-w-0">
+                        <h1 className="text-3xl sm:text-4xl md:text-5xl font-sans font-semibold tracking-tight text-charcoal leading-none">Your Events</h1>
                         <p className="text-[11px] font-sans uppercase tracking-[0.2em] text-[#6B5E4E] opacity-70">Manage your past, present, and future commitments.</p>
                     </div>
                 </div>
                 
-                <div className="flex flex-col gap-4 w-full md:w-auto">
-                    <div className="flex flex-col md:flex-row gap-3 w-full md:w-auto">
-                        <div className="relative w-full md:w-64">
-                            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-charcoal/40" size={16} />
+                <div className="flex flex-col gap-4 w-full max-w-3xl mx-auto min-w-0">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 w-full min-w-0">
+                        <div className="relative w-full min-w-0 sm:col-span-2 lg:col-span-1">
+                            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-charcoal/40 pointer-events-none" size={16} />
                             <Input 
                                 placeholder="Search events..." 
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="pl-10 h-12 w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm"
+                                className="pl-10 h-12 w-full min-w-0 max-w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm"
                             />
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:flex gap-3 w-full md:w-auto">
-                            <div className="relative w-full md:w-40">
-                                <Input 
-                                    type="month"
-                                    title="Filter by month"
-                                    value={monthFilter}
-                                    onChange={(e) => {
-                                        setMonthFilter(e.target.value);
-                                        setDateFilter(""); // Clear date if month is used
-                                    }}
-                                    className="h-12 w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer"
-                                />
-                            </div>
-                            <div className="relative w-full md:w-40">
-                                <Input 
-                                    type="date"
-                                    title="Filter by specific date"
-                                    value={dateFilter}
-                                    onChange={(e) => {
-                                        setDateFilter(e.target.value);
-                                        setMonthFilter(""); // Clear month if date is used
-                                    }}
-                                    className="h-12 w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer"
-                                />
-                            </div>
+                        <div className="relative w-full min-w-0">
+                            <Input 
+                                type="month"
+                                title="Filter by month"
+                                value={monthFilter}
+                                onChange={(e) => {
+                                    setMonthFilter(e.target.value);
+                                    setDateFilter(""); // Clear date if month is used
+                                }}
+                                className="h-12 w-full min-w-0 max-w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer"
+                            />
+                        </div>
+                        <div className="relative w-full min-w-0">
+                            <Input 
+                                type="date"
+                                title="Filter by specific date"
+                                value={dateFilter}
+                                onChange={(e) => {
+                                    setDateFilter(e.target.value);
+                                    setMonthFilter(""); // Clear month if date is used
+                                }}
+                                className="h-12 w-full min-w-0 max-w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer"
+                            />
                         </div>
                     </div>
-                    <div className="flex bg-surface border border-om-border/30 rounded-xl p-1 w-full overflow-x-auto scrollbar-hide justify-between md:justify-start gap-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 bg-surface border border-om-border/30 rounded-xl p-1 w-full gap-1">
                         {(["all", "today", "upcoming", "completed"] as const).map(f => (
                             <button
                                 key={f}
                                 onClick={() => setFilter(f)}
-                                className={`px-6 py-2 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all flex-shrink-0 flex-1 md:flex-none ${filter === f ? 'bg-charcoal text-cream shadow-sm' : 'text-charcoal/60 hover:text-charcoal hover:bg-charcoal/5'}`}
+                                className={`px-3 sm:px-6 py-2 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all text-center ${filter === f ? 'bg-charcoal text-cream shadow-sm' : 'text-charcoal/60 hover:text-charcoal hover:bg-charcoal/5'}`}
                             >
                                 {f}
                             </button>

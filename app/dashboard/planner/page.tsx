@@ -158,7 +158,8 @@ export default function PlannerDashboard() {
     const [declineReason, setDeclineReason] = useState("");
     const [showDeclineInput, setShowDeclineInput] = useState(false);
     const [isUpdating, setIsUpdating] = useState(false);
-    const [unreadMessages, setUnreadMessages] = useState<Record<string, boolean>>({});
+    const [unreadMessages, setUnreadMessages] = useState<Record<string, number>>({});
+    const [totalUnreadMessages, setTotalUnreadMessages] = useState(0);
     const [viewTrendBadge, setViewTrendBadge] = useState("+0% this week");
 
     const logError = (context: string, error: any) => {
@@ -346,6 +347,11 @@ export default function PlannerDashboard() {
         }
 
         // 6. Fetch Conversations
+        const { data: allConvs } = await supabase
+            .from('conversations')
+            .select('id')
+            .eq('planner_id', uid);
+
         const { data: cData } = await supabase
             .from('conversations')
             .select('*, client:profiles!conversations_client_id_fkey(full_name, avatar_url)')
@@ -361,13 +367,31 @@ export default function PlannerDashboard() {
                 avatar: c.client?.avatar_url,
                 time: c.last_message_at
             })));
+        }
 
-            const { data: unreads } = await supabase.from('messages').select('conversation_id').eq('is_read', false).neq('sender_id', uid);
+        const plannerConvIds = (allConvs || []).map((c: any) => c.id);
+        if (plannerConvIds.length > 0) {
+            const { data: unreads } = await supabase
+                .from('messages')
+                .select('conversation_id')
+                .in('conversation_id', plannerConvIds)
+                .eq('is_read', false)
+                .neq('sender_id', uid);
+
             if (unreads) {
-                const unreadMap: Record<string, boolean> = {};
-                unreads.forEach(u => unreadMap[u.conversation_id] = true);
+                const unreadMap: Record<string, number> = {};
+                unreads.forEach(u => {
+                    unreadMap[u.conversation_id] = (unreadMap[u.conversation_id] || 0) + 1;
+                });
                 setUnreadMessages(unreadMap);
+                setTotalUnreadMessages(unreads.length);
+            } else {
+                setUnreadMessages({});
+                setTotalUnreadMessages(0);
             }
+        } else {
+            setUnreadMessages({});
+            setTotalUnreadMessages(0);
         }
 
         setIsLoading(false);
@@ -433,7 +457,7 @@ export default function PlannerDashboard() {
 
                 const messagesSub = supabase
                     .channel('planner_messages')
-                    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => fetchDashboardData(userId!))
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => fetchDashboardData(userId!))
                     .subscribe();
 
                 return () => {
@@ -858,7 +882,14 @@ export default function PlannerDashboard() {
                 </Card>
 
                 <Card className="space-y-6" hover={false}>
-                    <h3 className="text-xl font-bold">Platform Messages</h3>
+                    <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xl font-bold">Platform Messages</h3>
+                        {totalUnreadMessages > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-charcoal text-cream text-[10px] font-bold tracking-wider">
+                                {totalUnreadMessages > 99 ? '99+' : totalUnreadMessages} unread
+                            </span>
+                        )}
+                    </div>
                     <div className="space-y-4">
                         {isLoading ? (
                             <div className="space-y-4">
@@ -873,18 +904,25 @@ export default function PlannerDashboard() {
                             </div>
                         ) : recentMessages.map((msg, i) => (
                             <Link key={i} href={`/dashboard/messages?id=${msg.id}`} className="flex items-center gap-4 p-4 bg-white/50 border border-border/50 backdrop-blur-md shadow-sm rounded-3xl border-foreground/5 hover:border-charcoal/20 hover:bg-foreground/[0.02] transition-all relative">
-                                {unreadMessages[msg.id] && (
+                                {(unreadMessages[msg.id] || 0) > 0 && (
                                     <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-amber-600 rounded-r-full" />
                                 )}
-                                <div className="w-10 h-10 rounded-full bg-foreground/5 flex items-center justify-center font-bold overflow-hidden border border-foreground/10">
+                                <div className="w-10 h-10 rounded-full bg-foreground/5 flex items-center justify-center font-bold overflow-hidden border border-foreground/10 shrink-0">
                                     {msg.avatar ? <img src={msg.avatar} alt="" className="w-full h-full object-cover" /> : msg.name[0]}
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                    <div className="flex justify-between items-start">
-                                        <p className="font-bold text-foreground text-sm">{msg.name}</p>
-                                        <span className="text-[10px] text-muted-foreground">{new Date(msg.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                    <div className="flex justify-between items-start gap-2">
+                                        <p className="font-bold text-foreground text-sm truncate">{msg.name}</p>
+                                        <span className="text-[10px] text-muted-foreground shrink-0">{new Date(msg.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                                     </div>
-                                    <p className="text-xs text-muted-foreground italic line-clamp-1 truncate">{msg.lastMessage || "No messages yet..."}</p>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-xs text-muted-foreground italic line-clamp-1 truncate">{msg.lastMessage || "No messages yet..."}</p>
+                                        {(unreadMessages[msg.id] || 0) > 0 && (
+                                            <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-amber-600 text-white text-[10px] font-bold flex items-center justify-center">
+                                                {unreadMessages[msg.id] > 99 ? '99+' : unreadMessages[msg.id]}
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
                             </Link>
                         ))}

@@ -1,33 +1,43 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { Suspense, useState, useEffect, useMemo } from "react";
 import { ChatList } from "@/components/chat/ChatList";
 import { ChatWindow } from "@/components/chat/ChatWindow";
 import { Conversation } from "@/lib/hooks/useChat";
 import { createClient } from "@/lib/supabase/client";
 import { useSearchParams } from "next/navigation";
-import { MessageSquare } from "lucide-react";
+import { Loader2, MessageSquare } from "lucide-react";
 
-export default function MessagesPage() {
+function MessagesContent() {
     const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
     const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+    const [loadingUser, setLoadingUser] = useState(true);
     const searchParams = useSearchParams();
     const convId = searchParams.get('id');
-    const supabase = createClient();
+    const supabase = useMemo(() => createClient(), []);
 
     useEffect(() => {
         const getUserId = async () => {
             const { data: { session } } = await supabase.auth.getSession();
             setCurrentUserId(session?.user?.id || null);
+            setLoadingUser(false);
         };
         getUserId();
     }, [supabase]);
+
+    if (loadingUser) {
+        return (
+            <div className="flex items-center justify-center h-[calc(100dvh-11rem)] md:h-[calc(100vh-7rem)]">
+                <Loader2 className="animate-spin text-charcoal w-7 h-7" />
+            </div>
+        );
+    }
 
     if (!currentUserId) return null;
 
     return (
         <div
-            className="flex mt-6 md:mt-0 h-[calc(100dvh-12.5rem)] md:h-[calc(100vh-7rem)] overflow-hidden rounded-2xl"
+            className="flex mt-4 md:mt-0 h-[calc(100dvh-11rem)] md:h-[calc(100vh-7rem)] min-w-0 overflow-hidden rounded-2xl"
             style={{ border: '1px solid var(--border)', background: 'var(--surface)' }}
         >
             {/* ── Conversation List ─────────────────────────────── */}
@@ -44,13 +54,14 @@ export default function MessagesPage() {
                     currentUserId={currentUserId}
                     onSelectConversation={(conv) => setSelectedConv(conv)}
                     activeId={selectedConv?.id || convId || undefined}
+                    initialConvId={convId}
                 />
             </div>
 
             {/* ── Chat Window ───────────────────────────────────── */}
             <div
                 className={`
-                    flex-col h-full flex-1
+                    flex-col h-full flex-1 min-w-0
                     ${selectedConv ? 'flex' : 'hidden md:flex'}
                 `}
             >
@@ -88,5 +99,19 @@ export default function MessagesPage() {
                 )}
             </div>
         </div>
+    );
+}
+
+export default function MessagesPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="flex items-center justify-center h-[calc(100dvh-11rem)] md:h-[calc(100vh-7rem)]">
+                    <Loader2 className="animate-spin text-charcoal w-7 h-7" />
+                </div>
+            }
+        >
+            <MessagesContent />
+        </Suspense>
     );
 }

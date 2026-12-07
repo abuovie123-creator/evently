@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Bell, Check, Trash2, Calendar, MessageSquare, Sparkles, AlertCircle, Info } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "./ui/Toast";
@@ -21,24 +21,31 @@ export function NotificationBell() {
     const [isOpen, setIsOpen] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const { showToast } = useToast();
-    const supabase = createClient();
+    const supabase = useMemo(() => createClient(), []);
 
     const fetchNotifications = useCallback(async () => {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.user?.id) return;
 
-        const { data, error } = await supabase
-            .from('notifications')
-            .select('*')
-            .eq('user_id', session.user.id)
-            .order('created_at', { ascending: false })
-            .limit(20);
+        const [{ data, error }, { count: exactUnreadCount }] = await Promise.all([
+            supabase
+                .from('notifications')
+                .select('*')
+                .eq('user_id', session.user.id)
+                .order('created_at', { ascending: false })
+                .limit(20),
+            supabase
+                .from('notifications')
+                .select('*', { count: 'exact', head: true })
+                .eq('user_id', session.user.id)
+                .eq('is_read', false),
+        ]);
 
         if (error) {
             console.error("Error fetching notifications:", error);
         } else {
             setNotifications(data || []);
-            setUnreadCount(data?.filter(n => !n.is_read).length || 0);
+            setUnreadCount(exactUnreadCount ?? (data?.filter(n => !n.is_read).length || 0));
         }
         setIsLoading(false);
     }, [supabase]);
