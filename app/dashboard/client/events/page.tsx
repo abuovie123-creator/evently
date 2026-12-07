@@ -117,18 +117,18 @@ export default function ClientEventsPage() {
                     </div>
                 </div>
                 
-                <div className="flex flex-col gap-4 w-full max-w-3xl mx-auto min-w-0">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 w-full min-w-0">
-                        <div className="relative w-full min-w-0 sm:col-span-2 lg:col-span-1">
+                <div className="flex flex-col gap-4 w-full min-w-0">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 w-full min-w-0">
+                        <div className="relative w-full min-w-0 sm:col-span-2 xl:col-span-1">
                             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-charcoal/40 pointer-events-none" size={16} />
                             <Input 
                                 placeholder="Search events..." 
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="pl-10 h-12 w-full min-w-0 max-w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm"
+                                className="pl-10 h-12 w-full min-w-0 max-w-full box-border rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm"
                             />
                         </div>
-                        <div className="relative w-full min-w-0">
+                        <div className="relative w-full min-w-0 overflow-hidden rounded-xl">
                             <Input 
                                 type="month"
                                 title="Filter by month"
@@ -137,10 +137,10 @@ export default function ClientEventsPage() {
                                     setMonthFilter(e.target.value);
                                     setDateFilter(""); // Clear date if month is used
                                 }}
-                                className="h-12 w-full min-w-0 max-w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer"
+                                className="block h-12 w-full min-w-0 max-w-full box-border overflow-hidden appearance-none px-3 rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer [&::-webkit-date-and-time-value]:text-left [&::-webkit-datetime-edit]:min-w-0 [&::-webkit-datetime-edit]:overflow-hidden"
                             />
                         </div>
-                        <div className="relative w-full min-w-0">
+                        <div className="relative w-full min-w-0 overflow-hidden rounded-xl">
                             <Input 
                                 type="date"
                                 title="Filter by specific date"
@@ -149,7 +149,7 @@ export default function ClientEventsPage() {
                                     setDateFilter(e.target.value);
                                     setMonthFilter(""); // Clear month if date is used
                                 }}
-                                className="h-12 w-full min-w-0 max-w-full rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer"
+                                className="block h-12 w-full min-w-0 max-w-full box-border overflow-hidden appearance-none px-3 rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer [&::-webkit-date-and-time-value]:text-left [&::-webkit-datetime-edit]:min-w-0 [&::-webkit-datetime-edit]:overflow-hidden"
                             />
                         </div>
                     </div>
