@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { createClient } from "@/lib/supabase/client";
+import { normalizePlanId, getNextUpgradeTier } from "@/lib/plans";
 import {
     User,
     Bell,
@@ -287,8 +288,9 @@ export default function SettingsPage() {
         </div>
     );
 
-    const activePlanId = profile?.plan_id || "starter";
-    const activePlan = plans.find((p) => p.id === activePlanId);
+    const activePlanId = normalizePlanId(profile?.plan_id, profile?.subscription_end_date);
+    const nextUpgradeTier = getNextUpgradeTier(profile?.plan_id, profile?.subscription_end_date);
+    const activePlan = plans.find((p) => normalizePlanId(p.id) === activePlanId);
     const activePlanName = activePlan?.name || (activePlanId.charAt(0).toUpperCase() + activePlanId.slice(1));
     const activePlanPrice = Number(activePlan?.price ?? 0);
     const activePlanPeriod = activePlan?.period || "month";
@@ -334,13 +336,15 @@ export default function SettingsPage() {
                             )}
                         </h3>
                         <p className="text-sm text-muted-foreground">
-                            {profile?.subscription_end_date
+                            {profile?.subscription_end_date && activePlanId !== "starter"
                                 ? `Next billing date: ${new Date(profile.subscription_end_date).toLocaleDateString('en-NG', { month: 'long', day: 'numeric', year: 'numeric' })}`
                                 : "Free Forever Tier"}
                         </p>
                     </div>
-                    <Link href="/payout">
-                        <Button className="bg-charcoal text-cream hover:bg-charcoal/80">Upgrade Plan</Button>
+                    <Link href={`/payout?tier=${nextUpgradeTier || "elite"}`}>
+                        <Button className="bg-charcoal text-cream hover:bg-charcoal/80">
+                            {nextUpgradeTier ? `Upgrade to ${nextUpgradeTier.toUpperCase()}` : "Renew Elite Plan"}
+                        </Button>
                     </Link>
                 </div>
             </Card>

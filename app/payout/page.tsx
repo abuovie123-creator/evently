@@ -17,20 +17,25 @@ import {
     Info
 } from "lucide-react";
 import Link from "next/link";
+import { normalizePlanId, sortPlansByTier, getTierPriorityRank, getNextUpgradeTier, PlanTierId } from "@/lib/plans";
 
 function PayoutContent() {
     const searchParams = useSearchParams();
     const router = useRouter();
     const { showToast } = useToast();
     const tierId = searchParams.get("tier");
+    const cycleParam = searchParams.get("cycle");
 
     const [isLoading, setIsLoading] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [selectedMethod, setSelectedMethod] = useState<"gateway" | "manual">("gateway");
+    const [availablePlans, setAvailablePlans] = useState<any[]>([]);
     const [selectedTier, setSelectedTier] = useState<any>(null);
+    const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(cycleParam === "yearly" ? "yearly" : "monthly");
     const [amount, setAmount] = useState("");
     const [screenshot, setScreenshot] = useState<File | null>(null);
     const [user, setUser] = useState<any>(null);
+    const [currentPlanId, setCurrentPlanId] = useState<PlanTierId>("starter");
 
     const [gatewayKeys, setGatewayKeys] = useState<any>(null);
 
@@ -46,33 +51,56 @@ function PayoutContent() {
             }
             setUser(session.user);
 
-            // Fetch platform settings (plans and gateway keys)
-            const { data: settings } = await supabase
-                .from('platform_settings')
-                .select('subscription_plans, gateway_keys')
-                .eq('id', 'default')
-                .single();
+            // Fetch current user plan & platform settings in parallel
+            const [{ data: profile }, { data: settings }] = await Promise.all([
+                supabase
+                    .from('profiles')
+                    .select('plan_id, subscription_end_date')
+                    .eq('id', session.user.id)
+                    .single(),
+                supabase
+                    .from('platform_settings')
+                    .select('subscription_plans, gateway_keys')
+                    .eq('id', 'default')
+                    .single()
+            ]);
 
-            if (settings) {
-                // 1. Handle Plans
-                const plans = settings.subscription_plans || [];
-                const plan = plans.find((p: any) => p.id === tierId);
-                if (plan) {
-                    setSelectedTier(plan);
-                    setAmount(plan.price);
-                } else {
-                    router.push("/pricing");
-                }
+            const userCurrentTier = normalizePlanId(profile?.plan_id, profile?.subscription_end_date);
+            setCurrentPlanId(userCurrentTier);
 
-                // 2. Handle Gateway Keys (for manual bank details)
-                if (settings.gateway_keys) {
-                    setGatewayKeys(settings.gateway_keys);
-                }
+            const fallbackPlans = [
+                { id: "pro", name: "Pro", price: "5000", period: "month" },
+                { id: "elite", name: "Elite", price: "15000", period: "month" }
+            ];
+            const allPlans: any[] = sortPlansByTier<any>(
+                (settings?.subscription_plans || fallbackPlans).filter((p: any) => Number(p.price) > 0)
+            );
+            setAvailablePlans(allPlans);
+
+            const defaultTier = tierId ? normalizePlanId(tierId) : (getNextUpgradeTier(userCurrentTier) || "elite");
+            const plan = allPlans.find((p: any) => normalizePlanId(p.id) === defaultTier) || allPlans[0];
+            if (plan) {
+                setSelectedTier(plan);
+                const base = Number(plan.price) || 0;
+                setAmount(String(cycleParam === "yearly" ? base * 10 : base));
+            } else {
+                router.push("/pricing");
+            }
+
+            if (settings?.gateway_keys) {
+                setGatewayKeys(settings.gateway_keys);
             }
             setIsLoading(false);
         };
         initCheckout();
-    }, [tierId, router, showToast]);
+    }, [tierId, cycleParam, router, showToast]);
+
+    const handleSelectPlan = (plan: any, cycle: "monthly" | "yearly" = billingCycle) => {
+        setSelectedTier(plan);
+        setBillingCycle(cycle);
+        const base = Number(plan.price) || 0;
+        setAmount(String(cycle === "yearly" ? base * 10 : base));
+    };
 
     const manualDetails = gatewayKeys?.manual || {
         bankName: "Standard Chartered Bank",
@@ -122,7 +150,8 @@ function PayoutContent() {
                     profile_id: user.id,
                     amount: parseFloat(amount),
                     screenshot_url: fileName,
-                    target_tier: tierId,
+                    target_tier: selectedTier.id,
+                    notes: `${selectedTier.name} (${billingCycle}) - Manual Bank Transfer`,
                     status: 'pending'
                 });
 
@@ -145,7 +174,8 @@ function PayoutContent() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     tierId: selectedTier.id,
-                    amount: selectedTier.price,
+                    amount: Number(amount),
+                    cycle: billingCycle,
                     userId: user.id,
                     email: user.email
                 })
@@ -184,13 +214,83 @@ function PayoutContent() {
                     </Link>
                     <div>
                         <h1 className="text-4xl font-serif text-[#1C1A16]">Checkout</h1>
-                        <p className="text-[#6B5E4E] italic">Upgrade to {selectedTier?.name} Plan</p>
+                        <p className="text-[#6B5E4E] italic">
+                            {selectedTier && normalizePlanId(selectedTier.id) === currentPlanId
+                                ? `Renew ${selectedTier?.name} Plan`
+                                : selectedTier && getTierPriorityRank(selectedTier.id) < getTierPriorityRank(currentPlanId)
+                                    ? `Switch to ${selectedTier?.name} Plan`
+                                    : `Upgrade to ${selectedTier?.name} Plan`}
+                        </p>
                     </div>
                 </header>
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
                     {/* Payment Form */}
                     <div className="lg:col-span-2 space-y-8">
+                        {availablePlans.length > 0 && (
+                            <section className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <h3 className="text-xl font-serif text-[#1C1A16]">Selected Plan</h3>
+                                    <div className="inline-flex border border-[#D4C5A9]/40 bg-white p-1">
+                                        {(["monthly", "yearly"] as const).map((cycle) => (
+                                            <button
+                                                key={cycle}
+                                                type="button"
+                                                onClick={() => handleSelectPlan(selectedTier, cycle)}
+                                                className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest transition-all ${
+                                                    billingCycle === cycle
+                                                        ? "bg-[#1A2E1A] text-white"
+                                                        : "text-[#6B5E4E] hover:text-[#1C1A16]"
+                                                }`}
+                                            >
+                                                {cycle === "yearly" ? "Yearly (-20%)" : "Monthly"}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    {availablePlans.map((plan) => {
+                                        const isSelected = selectedTier?.id === plan.id;
+                                        const planTier = normalizePlanId(plan.id);
+                                        const planRank = getTierPriorityRank(planTier);
+                                        const currentRank = getTierPriorityRank(currentPlanId);
+                                        const relationLabel =
+                                            planTier === currentPlanId
+                                                ? "Current • Renew"
+                                                : planRank > currentRank
+                                                    ? "Upgrade"
+                                                    : "Downgrade";
+                                        const planPrice = billingCycle === "yearly" ? Number(plan.price) * 10 : Number(plan.price);
+                                        return (
+                                            <button
+                                                key={plan.id}
+                                                type="button"
+                                                onClick={() => handleSelectPlan(plan, billingCycle)}
+                                                className={`p-4 border text-left transition-all flex items-center justify-between ${
+                                                    isSelected
+                                                        ? "border-[#C4A55A] bg-white shadow-md"
+                                                        : "border-[#D4C5A9]/30 bg-[#F5F0E8] hover:border-[#C4A55A]/50"
+                                                }`}
+                                            >
+                                                <div>
+                                                    <div className="flex items-center gap-2">
+                                                        <p className="font-serif text-lg text-[#1C1A16]">{plan.name}</p>
+                                                        <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 bg-[#1A2E1A]/10 text-[#1A2E1A]">
+                                                            {relationLabel}
+                                                        </span>
+                                                    </div>
+                                                    <p className="text-[11px] text-[#6B5E4E] uppercase tracking-wider">
+                                                        {billingCycle === "yearly" ? "Annual" : "Monthly"}
+                                                    </p>
+                                                </div>
+                                                <span className="font-bold text-[#1C1A16]">₦{planPrice.toLocaleString()}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </section>
+                        )}
+
                         <section className="space-y-6">
                             <h3 className="text-2xl font-serif flex items-center gap-2 text-[#1C1A16]">
                                 <CreditCard className="text-[#8B7355]" size={20} />
@@ -333,16 +433,16 @@ function PayoutContent() {
                             <div className="space-y-4">
                                 <div className="flex justify-between text-sm">
                                     <span className="text-[#6B5E4E]">{selectedTier?.name} Plan</span>
-                                    <span className="font-bold text-[#1C1A16]">₦{Number(selectedTier?.price || 0).toLocaleString()}</span>
+                                    <span className="font-bold text-[#1C1A16]">₦{Number(amount || 0).toLocaleString()}</span>
                                 </div>
                                 <div className="flex justify-between text-sm">
                                     <span className="text-[#6B5E4E]">Duration</span>
-                                    <span className="font-bold text-[#1C1A16]">1 {selectedTier?.period}</span>
+                                    <span className="font-bold text-[#1C1A16]">{billingCycle === "yearly" ? "1 year" : `1 ${selectedTier?.period || "month"}`}</span>
                                 </div>
                                 <hr className="border-[#D4C5A9]/30" />
                                 <div className="flex justify-between items-end">
                                     <span className="text-[#6B5E4E] font-serif italic">Total Charged</span>
-                                    <span className="text-2xl font-serif text-[#1C1A16]">₦{Number(selectedTier?.price || 0).toLocaleString()}</span>
+                                    <span className="text-2xl font-serif text-[#1C1A16]">₦{Number(amount || 0).toLocaleString()}</span>
                                 </div>
                             </div>
 

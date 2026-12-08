@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
-import { LifeBuoy, CheckCircle2 } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { LifeBuoy, CheckCircle2, Crown } from "lucide-react";
 import { Card } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "./ui/Toast";
+import { getTierCapabilities } from "@/lib/plans";
 
 export function SupportTicketForm() {
     const [subject, setSubject] = useState("");
@@ -14,8 +15,26 @@ export function SupportTicketForm() {
     const [priority, setPriority] = useState("medium");
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isSuccess, setIsSuccess] = useState(false);
+    const [isPriorityTier, setIsPriorityTier] = useState(false);
     const { showToast } = useToast();
     const supabase = createClient();
+
+    useEffect(() => {
+        const checkTier = async () => {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session?.user?.id) return;
+            const { data: profile } = await supabase
+                .from('profiles')
+                .select('plan_id, subscription_end_date')
+                .eq('id', session.user.id)
+                .single();
+            if (profile && getTierCapabilities(profile.plan_id, profile.subscription_end_date).hasPrioritySupport) {
+                setIsPriorityTier(true);
+                setPriority("high");
+            }
+        };
+        checkTier();
+    }, [supabase]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -75,9 +94,20 @@ export function SupportTicketForm() {
                 <div className="w-12 h-12 rounded-xl bg-cream flex items-center justify-center border border-om-border/40 text-charcoal shrink-0">
                     <LifeBuoy size={22} />
                 </div>
-                <div className="space-y-1">
-                    <h3 className="text-2xl font-serif italic text-charcoal leading-tight">Support Center</h3>
-                    <p className="text-xs font-sans text-[#6B5E4E] opacity-80">Let us know how we can help and we&apos;ll get to it in less than 24 hrs.</p>
+                <div className="space-y-1 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-2xl font-serif italic text-charcoal leading-tight">Support Center</h3>
+                        {isPriorityTier && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-700 text-[9px] font-black uppercase tracking-widest">
+                                <Crown size={10} /> 24/7 Priority Support
+                            </span>
+                        )}
+                    </div>
+                    <p className="text-xs font-sans text-[#6B5E4E] opacity-80">
+                        {isPriorityTier
+                            ? "As an Elite member, your tickets are fast-tracked to your dedicated account manager."
+                            : "Let us know how we can help and we'll get to it in less than 24 hrs."}
+                    </p>
                 </div>
             </div>
 

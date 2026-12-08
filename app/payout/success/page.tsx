@@ -4,50 +4,108 @@ import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { CheckCircle2, ArrowRight, Loader2, PartyPopper } from "lucide-react";
+import { CheckCircle2, ArrowRight, Loader2, PartyPopper, Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { normalizePlanId, getTierCapabilities } from "@/lib/plans";
 
 function SuccessContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
-    const tierId = searchParams.get('tier');
-    const gateway = searchParams.get('gateway');
+    const tierIdParam = searchParams.get('tier');
+    const tierId = tierIdParam ? normalizePlanId(tierIdParam) : null;
+    const gateway = searchParams.get('gateway') || 'gateway';
+    const cycle = searchParams.get('cycle') === 'yearly' ? 'yearly' : 'monthly';
+    const amountParam = Number(searchParams.get('amount') || 0);
 
     const [isUpgrading, setIsUpgrading] = useState(true);
+    const [upgradeError, setUpgradeError] = useState<string | null>(null);
+    const [isRenewal, setIsRenewal] = useState(false);
 
     useEffect(() => {
         const upgradeSandboxAccount = async () => {
-            // This is ONLY hit securely if the backend initializes a mock bypass (keys missing).
-            if (!tierId) return;
+            if (!tierId) {
+                setIsUpgrading(false);
+                return;
+            }
 
             const supabase = createClient();
             const { data: { session } } = await supabase.auth.getSession();
-            if (!session) return;
+            if (!session) {
+                setUpgradeError("Please sign in to finalize your upgrade.");
+                setIsUpgrading(false);
+                return;
+            }
 
-            // In sandbox/bypass mode, we manually trigger the upgrade from the client.
-            // In pure production, the webhook would have done this and we'd just render "Success".
-            const futureDate = new Date();
-            futureDate.setMonth(futureDate.getMonth() + 1);
+            const { data: existingProfile } = await supabase
+                .from('profiles')
+                .select('plan_id, subscription_end_date')
+                .eq('id', session.user.id)
+                .single();
 
-            await supabase
+            const currentActiveTier = normalizePlanId(existingProfile?.plan_id, existingProfile?.subscription_end_date);
+            const renewingSameTier =
+                currentActiveTier === tierId &&
+                existingProfile?.subscription_end_date &&
+                new Date(existingProfile.subscription_end_date).getTime() > Date.now();
+
+            setIsRenewal(!!renewingSameTier);
+
+            const baseDate = renewingSameTier && existingProfile?.subscription_end_date
+                ? new Date(existingProfile.subscription_end_date)
+                : new Date();
+
+            if (cycle === 'yearly') {
+                baseDate.setFullYear(baseDate.getFullYear() + 1);
+            } else {
+                baseDate.setMonth(baseDate.getMonth() + 1);
+            }
+
+            const { error } = await supabase
                 .from('profiles')
                 .update({
                     plan_id: tierId,
                     subscription_status: 'active',
-                    subscription_end_date: futureDate.toISOString()
+                    subscription_end_date: baseDate.toISOString()
                 })
                 .eq('id', session.user.id);
+
+            if (error) {
+                setUpgradeError("Could not update your plan automatically. Please contact support.");
+                setIsUpgrading(false);
+                return;
+            }
+
+            // Ensure transaction history is recorded even in sandbox/demo mode (avoid duplicating webhook rows)
+            if (amountParam > 0) {
+                const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+                const { data: recentTx } = await supabase
+                    .from('transactions')
+                    .select('id')
+                    .eq('profile_id', session.user.id)
+                    .eq('amount', amountParam)
+                    .gte('created_at', twoMinutesAgo)
+                    .limit(1);
+
+                if (!recentTx || recentTx.length === 0) {
+                    await supabase.from('transactions').insert({
+                        profile_id: session.user.id,
+                        amount: amountParam,
+                        status: 'completed',
+                        method: gateway,
+                        plan_name: `${tierId.toUpperCase()} (${cycle})`
+                    });
+                }
+            }
 
             setIsUpgrading(false);
         };
 
-        // Give a slight delay to simulate processing
         const timer = setTimeout(() => {
             upgradeSandboxAccount();
-        }, 2000);
+        }, 1200);
 
         return () => clearTimeout(timer);
-    }, [tierId]);
+    }, [tierId, cycle, gateway, amountParam]);
 
     if (isUpgrading) {
         return (
@@ -73,11 +131,46 @@ function SuccessContent() {
                 </div>
 
                 <div className="space-y-4">
-                    <h1 className="text-4xl font-serif text-[#1C1A16]">Payment Successful!</h1>
+                    <h1 className="text-4xl font-serif text-[#1C1A16]">
+                        {upgradeError ? "Upgrade Pending" : isRenewal ? "Plan Renewed!" : "Payment Successful!"}
+                    </h1>
                     <p className="text-[#6B5E4E] text-sm max-w-sm mx-auto italic leading-relaxed">
-                        Your account has been instantly upgraded to the <strong className="text-[#1C1A16] uppercase font-bold not-italic">{tierId}</strong> tier via {gateway}.
+                        {upgradeError ? (
+                            upgradeError
+                        ) : (
+                            <>
+                                Your account is now active on the <strong className="text-[#1C1A16] uppercase font-bold not-italic">{tierId}</strong> tier ({cycle}) via {gateway}.
+                            </>
+                        )}
                     </p>
                 </div>
+
+                {!upgradeError && tierId && (() => {
+                    const caps = getTierCapabilities(tierId);
+                    const unlocked = [
+                        caps.imageLimit === -1 ? "Unlimited portfolio images" : `${caps.imageLimit} portfolio images`,
+                        caps.hasVerifiedBadge ? "Verified planner badge" : null,
+                        caps.hasTopPlacement ? "Top directory placement guaranteed" : caps.hasFeaturedListing ? "Featured directory listing" : null,
+                        caps.hasAnalytics ? "Advanced analytics dashboard" : null,
+                        caps.hasCustomBranding ? "Custom profile branding" : null,
+                        caps.hasSocialIntegration ? "Social media integration" : null,
+                        caps.hasPrioritySupport ? "24/7 Priority support & Account Manager" : null,
+                    ].filter(Boolean) as string[];
+
+                    return (
+                        <div className="text-left bg-[#FAF8F3] border border-[#D4C5A9]/30 p-5 space-y-2.5">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-[#8B7355]">Active Tier Benefits</p>
+                            <div className="grid grid-cols-1 gap-2">
+                                {unlocked.map((feat) => (
+                                    <div key={feat} className="flex items-center gap-2 text-xs text-[#1C1A16]">
+                                        <Check size={13} className="text-[#8B7355] shrink-0" />
+                                        <span>{feat}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    );
+                })()}
 
                 <div className="pt-8 border-t border-[#D4C5A9]/30 space-y-4">
                     <Button

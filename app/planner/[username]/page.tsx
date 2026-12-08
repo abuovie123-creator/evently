@@ -7,7 +7,8 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, MapPin, Star, X, MessageSquare, Share2, Instagram, Twitter, Linkedin, Facebook, Mail, Heart, Award, Calendar, Users, ChevronDown, ShieldCheck } from "lucide-react";
+import { Loader2, MapPin, Star, X, MessageSquare, Share2, Instagram, Twitter, Linkedin, Facebook, Mail, Heart, Award, Calendar, Users, ChevronDown, ShieldCheck, Crown } from "lucide-react";
+import { getTierCapabilities, TierCapabilities } from "@/lib/plans";
 
 interface PlannerProfile {
     id: string;
@@ -38,6 +39,16 @@ interface PlannerProfile {
     public_email?: string;
     unavailable_dates?: string[];
     verification_status?: string;
+    is_tier_verified?: boolean;
+    tier_capabilities?: TierCapabilities;
+}
+
+interface ReviewItem {
+    id: string;
+    rating: number;
+    comment?: string;
+    created_at: string;
+    client_name?: string;
 }
 
 interface Album {
@@ -55,6 +66,7 @@ export default function PlannerProfilePage({ params }: { params: Promise<{ usern
     const [isLoading, setIsLoading] = useState(true);
     const [planner, setPlanner] = useState<PlannerProfile | null>(null);
     const [albums, setAlbums] = useState<Album[]>([]);
+    const [reviewsList, setReviewsList] = useState<ReviewItem[]>([]);
     const [hasApprovedBooking, setHasApprovedBooking] = useState(false);
     const [isSaved, setIsSaved] = useState(false);
 
@@ -108,13 +120,26 @@ export default function PlannerProfilePage({ params }: { params: Promise<{ usern
 
             const { data: reviewsData } = await supabase
                 .from('reviews')
-                .select('rating')
-                .eq('planner_id', profile.id);
+                .select('id, rating, comment, created_at, client:profiles!reviews_client_id_fkey(full_name)')
+                .eq('planner_id', profile.id)
+                .order('created_at', { ascending: false });
 
             const reviewCount = reviewsData?.length || 0;
             const avgRating = reviewCount > 0
-                ? parseFloat((reviewsData!.reduce((acc, curr) => acc + curr.rating, 0) / reviewCount).toFixed(1))
+                ? parseFloat((reviewsData!.reduce((acc: number, curr: any) => acc + curr.rating, 0) / reviewCount).toFixed(1))
                 : profile.rating || 0.0;
+
+            if (reviewsData) {
+                setReviewsList(reviewsData.map((r: any) => ({
+                    id: r.id,
+                    rating: r.rating,
+                    comment: r.comment,
+                    created_at: r.created_at,
+                    client_name: r.client?.full_name || "Verified Client"
+                })));
+            }
+
+            const tierCaps = getTierCapabilities(profile.plan_id, profile.subscription_end_date);
 
             const { count: clientsCount } = await supabase
                 .from('bookings')
@@ -131,14 +156,16 @@ export default function PlannerProfilePage({ params }: { params: Promise<{ usern
                 rating: avgRating,
                 reviews: reviewCount,
                 avatar: profile.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${username}`,
-                cover_image_url: profile.cover_image_url,
+                cover_image_url: tierCaps.hasCustomBranding ? profile.cover_image_url : undefined,
                 stats: {
                     events: profile.events_completed || 0,
                     years: profile.years_experience || 0,
                     clients: clientsCount || profile.clients_served || 0
                 },
                 unavailable_dates: profile.planners?.[0]?.unavailable_dates || profile.planners?.unavailable_dates || [],
-                verification_status: profile.verification_status || 'unverified'
+                verification_status: profile.verification_status || 'unverified',
+                is_tier_verified: tierCaps.hasVerifiedBadge,
+                tier_capabilities: tierCaps
             });
 
             const { data: events, error: eventsError } = await supabase
@@ -334,13 +361,18 @@ export default function PlannerProfilePage({ params }: { params: Promise<{ usern
                         >
                             {planner.name}
                         </h1>
-                        {planner.verification_status === "verified" && (
+                        {(planner.verification_status === "verified" || planner.is_tier_verified) && (
                             <div
                                 title="Verified Planner"
                                 className="flex items-center justify-center w-7 h-7 rounded-full bg-amber-400 shadow-lg flex-shrink-0 self-center"
                             >
                                 <ShieldCheck size={15} className="text-white" strokeWidth={2.5} />
                             </div>
+                        )}
+                        {planner.tier_capabilities?.isElite && (
+                            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#1C1A16]/90 text-[#FAF8F3] text-[9px] font-bold uppercase tracking-[0.25em] border border-amber-400/40 shadow-lg">
+                                <Crown size={11} className="text-amber-400" /> Elite
+                            </span>
                         )}
                     </div>
                 </div>
@@ -353,15 +385,19 @@ export default function PlannerProfilePage({ params }: { params: Promise<{ usern
                         <div className="flex items-center gap-3">
                             <button
                                 onClick={() => {
+                                    if (!planner.tier_capabilities?.hasDirectMessaging) {
+                                        showToast("Direct messaging is available on Pro & Elite planner profiles.", "info");
+                                        return;
+                                    }
                                     if (hasApprovedBooking) {
                                         router.push("/dashboard/messages");
                                     } else {
                                         showToast("Chat becomes available once your booking is approved!", "info");
                                     }
                                 }}
-                                title={!hasApprovedBooking ? "Available after booking is approved" : "Open chat"}
+                                title={!planner.tier_capabilities?.hasDirectMessaging ? "Pro & Elite feature" : !hasApprovedBooking ? "Available after booking is approved" : "Open chat"}
                                 className={`flex items-center gap-2 px-5 py-2.5 rounded-xl border border-charcoal/20 text-[11px] font-bold uppercase tracking-widest transition-all ${
-                                    hasApprovedBooking
+                                    hasApprovedBooking && planner.tier_capabilities?.hasDirectMessaging
                                         ? "text-charcoal hover:bg-charcoal/5 cursor-pointer"
                                         : "text-charcoal/40 cursor-not-allowed"
                                 }`}
@@ -454,8 +490,8 @@ export default function PlannerProfilePage({ params }: { params: Promise<{ usern
                             </div>
                         </div>
 
-                        {/* Social Links */}
-                        {(planner.instagram_url || planner.twitter_url || planner.linkedin_url || planner.facebook_url) && (
+                        {/* Social Links (Elite Feature) */}
+                        {planner.tier_capabilities?.hasSocialIntegration && (planner.instagram_url || planner.twitter_url || planner.linkedin_url || planner.facebook_url) && (
                             <div className="space-y-4 pt-2 border-t border-charcoal/10">
                                 <p className="text-[9px] font-bold uppercase tracking-[0.35em] text-charcoal/40">Connect</p>
                                 <div className="flex flex-wrap gap-3">
@@ -553,6 +589,42 @@ export default function PlannerProfilePage({ params }: { params: Promise<{ usern
                                     </div>
                                 )}
                             </>
+                        )}
+
+                        {/* Client Review Showcase (Pro & Elite Feature) */}
+                        {planner.tier_capabilities?.hasReviewShowcase && reviewsList.length > 0 && (
+                            <div className="pt-10 border-t border-charcoal/10 space-y-6">
+                                <div>
+                                    <p className="text-[9px] font-bold uppercase tracking-[0.35em] text-charcoal/40 mb-1">Testimonials</p>
+                                    <h3 className="font-serif italic text-2xl md:text-3xl text-charcoal">Client Review Showcase</h3>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    {reviewsList.slice(0, 4).map((rev) => (
+                                        <div key={rev.id} className="p-5 rounded-2xl bg-white/70 border border-charcoal/10 space-y-3">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-1">
+                                                    {Array.from({ length: 5 }).map((_, idx) => (
+                                                        <Star
+                                                            key={idx}
+                                                            size={12}
+                                                            className={idx < rev.rating ? "text-amber-400 fill-amber-400" : "text-charcoal/20"}
+                                                        />
+                                                    ))}
+                                                </div>
+                                                <span className="text-[10px] text-charcoal/40 font-sans">
+                                                    {new Date(rev.created_at).toLocaleDateString()}
+                                                </span>
+                                            </div>
+                                            {rev.comment && (
+                                                <p className="text-xs text-charcoal/80 leading-relaxed italic">&ldquo;{rev.comment}&rdquo;</p>
+                                            )}
+                                            <p className="text-[10px] font-bold uppercase tracking-widest text-charcoal/50">
+                                                — {rev.client_name}
+                                            </p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
                         )}
                     </div>
                 </div>

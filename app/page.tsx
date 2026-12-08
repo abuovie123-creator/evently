@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { AlertCircle, X, Star, ArrowRight, MapPin, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { getTierCapabilities, getTierPriorityRank } from "@/lib/plans";
 import { FAQ } from "@/components/FAQ";
 import { Footer } from "@/components/Footer";
 import { GrowSection } from "@/components/GrowSection";
@@ -50,7 +51,7 @@ export default function Home() {
 
     useEffect(() => {
         const fetchData = async () => {
-            // Fetch top 5 planners for carousel (join with planners table for verification status)
+            // Fetch planners for carousel, prioritizing Elite -> Pro -> Starter, then verified & rating
             const { data: planners } = await supabase
                 .from('profiles')
                 .select(`
@@ -60,30 +61,37 @@ export default function Home() {
                     category, 
                     avatar_url, 
                     rating,
+                    plan_id,
+                    subscription_end_date,
                     planners!inner (is_verified)
                 `)
                 .eq('role', 'planner')
                 .order('rating', { ascending: false })
-                .limit(5);
+                .limit(20);
 
             if (planners) {
-                const mappedPlanners = planners.map(p => ({
-                    id: p.id,
-                    full_name: p.full_name || "Expert Planner",
-                    username: p.username || p.id,
-                    category: p.category || "Event Specialist",
-                    avatar_url: p.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.id}`,
-                    rating: p.rating || 5.0,
-                    is_verified: (p as any).planners?.is_verified || false
-                }));
-
-                // Sort by verified first, then rating
-                mappedPlanners.sort((a, b) => {
-                    if (a.is_verified === b.is_verified) return b.rating - a.rating;
-                    return a.is_verified ? -1 : 1;
+                const mappedPlanners = planners.map((p: any) => {
+                    const caps = getTierCapabilities(p.plan_id, p.subscription_end_date);
+                    const tierRank = getTierPriorityRank(p.plan_id, p.subscription_end_date);
+                    return {
+                        id: p.id,
+                        full_name: p.full_name || "Expert Planner",
+                        username: p.username || p.id,
+                        category: p.category || "Event Specialist",
+                        avatar_url: p.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.id}`,
+                        rating: p.rating || 5.0,
+                        is_verified: Boolean(p.planners?.is_verified || caps.hasVerifiedBadge),
+                        tier_rank: tierRank
+                    };
                 });
 
-                setFeaturedPlanners(mappedPlanners);
+                mappedPlanners.sort((a: any, b: any) => {
+                    if (b.tier_rank !== a.tier_rank) return b.tier_rank - a.tier_rank;
+                    if (a.is_verified !== b.is_verified) return a.is_verified ? -1 : 1;
+                    return b.rating - a.rating;
+                });
+
+                setFeaturedPlanners(mappedPlanners.slice(0, 5));
             }
 
             // Fetch top 10 recent events for infinite carousel

@@ -24,6 +24,7 @@ export async function POST(req: Request) {
             // Extract the metadata attached during checkout initialization for Flutterwave
             const profile_id = payload.data?.customer?.email || payload.data?.meta?.profile_id;
             const tier_id = payload.data?.meta?.tier_id;
+            const cycle = payload.data?.meta?.cycle || 'monthly';
             const amount = payload.data?.amount;
 
             if (!profile_id || !tier_id) {
@@ -40,7 +41,11 @@ export async function POST(req: Request) {
 
             // 2. Perform Account Upgrade
             const futureDate = new Date();
-            futureDate.setMonth(futureDate.getMonth() + 1);
+            if (cycle === 'yearly') {
+                futureDate.setFullYear(futureDate.getFullYear() + 1);
+            } else {
+                futureDate.setMonth(futureDate.getMonth() + 1);
+            }
 
             const { error: profileError } = await supabaseAdmin
                 .from('profiles')
@@ -53,7 +58,18 @@ export async function POST(req: Request) {
 
             if (profileError) throw profileError;
 
-            // 3. Log into Bank Transfers ledger for Financial Auditing
+            // 3. Log into transactions for automated billing & invoices
+            await supabaseAdmin
+                .from('transactions')
+                .insert({
+                    profile_id: finalProfileId,
+                    amount: amount || 0,
+                    status: 'completed',
+                    method: 'flutterwave',
+                    plan_name: `${String(tier_id).toUpperCase()} (${cycle})`
+                });
+
+            // 4. Log into Bank Transfers ledger for Financial Auditing
             const { error: ledgerError } = await supabaseAdmin
                 .from('bank_transfers')
                 .insert({

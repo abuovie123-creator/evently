@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { useToast } from "@/components/ui/Toast";
 import { createClient } from "@/lib/supabase/client";
+import { getTierCapabilities, normalizePlanId, TierCapabilities } from "@/lib/plans";
 import {
     Plus,
     ImageIcon,
@@ -29,7 +30,9 @@ import {
     Linkedin,
     Facebook,
     Mail,
-    Globe
+    Globe,
+    Lock,
+    Crown
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -64,6 +67,7 @@ export default function PlannerPortfolio() {
     const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
     const [eventMedia, setEventMedia] = useState<AlbumMedia[]>([]);
     const [imageLimit, setImageLimit] = useState(5);
+    const [capabilities, setCapabilities] = useState<TierCapabilities>(getTierCapabilities("starter"));
     const [currentImageCount, setCurrentImageCount] = useState(0);
     const [stats, setStats] = useState({
         events_completed: 0,
@@ -141,7 +145,7 @@ export default function PlannerPortfolio() {
         // Fetch profile and plan info
         const { data: profile } = await supabase
             .from('profiles')
-            .select('plan_id, events_completed, years_experience, clients_served, instagram_url, twitter_url, linkedin_url, facebook_url, public_email, avatar_url, cover_image_url')
+            .select('plan_id, subscription_end_date, events_completed, years_experience, clients_served, instagram_url, twitter_url, linkedin_url, facebook_url, public_email, avatar_url, cover_image_url')
             .eq('id', userId)
             .single();
 
@@ -171,26 +175,25 @@ export default function PlannerPortfolio() {
                 cover_image_url: profile.cover_image_url || "https://images.unsplash.com/photo-1469334031218-e382a71b716b?w=1600&q=80"
             });
 
-            if (settings) {
-                const plans = settings.subscription_plans || [];
-                const userPlan = plans.find((p: any) => p.id === (profile.plan_id || 'starter')) || plans[0];
-                const limit = userPlan?.imageLimit === -1 ? 9999 : (userPlan?.imageLimit || (userPlan?.id === 'pro' ? 25 : 5));
-                setImageLimit(limit);
-            }
+            const plans = settings?.subscription_plans || [];
+            const prelimCaps = getTierCapabilities(profile.plan_id, profile.subscription_end_date);
+            const userPlan = plans.find((p: any) => normalizePlanId(p.id) === prelimCaps.tierId) || plans[0];
+            const effectiveCaps = getTierCapabilities(profile.plan_id, profile.subscription_end_date, userPlan);
+            setCapabilities(effectiveCaps);
+            setImageLimit(effectiveCaps.imageLimit === -1 ? 9999 : effectiveCaps.imageLimit);
         }
 
         // Fetch total image count for the user
-        const { count } = await supabase
-            .from('album_media')
-            .select('id', { count: 'exact', head: true })
-            .filter('event_id', 'in',
-                supabase
-                    .from('events')
-                    .select('id')
-                    .eq('planner_id', userId)
-            );
-
-        setCurrentImageCount(count || 0);
+        const eventIds = (eventsData || []).map((e: any) => e.id);
+        if (eventIds.length > 0) {
+            const { count } = await supabase
+                .from('album_media')
+                .select('id', { count: 'exact', head: true })
+                .in('event_id', eventIds);
+            setCurrentImageCount(count || 0);
+        } else {
+            setCurrentImageCount(0);
+        }
         setIsLoading(false);
     }, [router, showToast]);
 
@@ -597,7 +600,7 @@ export default function PlannerPortfolio() {
                                     style={{ width: `${Math.min(100, (currentImageCount / imageLimit) * 100)}%` }}
                                 />
                             </div>
-                            <span className="text-xs font-bold font-mono whitespace-nowrap text-foreground">{currentImageCount} / {imageLimit}</span>
+                            <span className="text-xs font-bold font-mono whitespace-nowrap text-foreground">{currentImageCount} / {imageLimit >= 9999 ? "∞" : imageLimit}</span>
                         </div>
                     </div>
 
@@ -673,19 +676,37 @@ export default function PlannerPortfolio() {
                         <div className="space-y-4">
                             <div className="flex items-center justify-between">
                                 <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-accent">Social & Contact</h4>
-                                <Button
-                                    size="sm"
-                                    variant="glass"
-                                    className="h-7 px-3 text-[9px] font-black uppercase tracking-widest border-border/60 text-accent hover:bg-black/5"
-                                    onClick={handleSaveSocial}
-                                    disabled={isSavingSocial}
-                                >
-                                    {isSavingSocial ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} className="mr-1.5" />}
-                                    Save Links
-                                </Button>
+                                {capabilities.hasSocialIntegration ? (
+                                    <Button
+                                        size="sm"
+                                        variant="glass"
+                                        className="h-7 px-3 text-[9px] font-black uppercase tracking-widest border-border/60 text-accent hover:bg-black/5"
+                                        onClick={handleSaveSocial}
+                                        disabled={isSavingSocial}
+                                    >
+                                        {isSavingSocial ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} className="mr-1.5" />}
+                                        Save Links
+                                    </Button>
+                                ) : (
+                                    <Link href="/payout?tier=elite" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 text-[9px] font-black uppercase tracking-widest">
+                                        <Crown size={10} /> Elite
+                                    </Link>
+                                )}
                             </div>
 
-                            <div className="space-y-4">
+                            {!capabilities.hasSocialIntegration ? (
+                                <div className="p-4 rounded-xl bg-charcoal/[0.03] border border-dashed border-charcoal/15 text-center space-y-2">
+                                    <Lock size={16} className="mx-auto text-amber-600" />
+                                    <p className="text-xs font-bold text-charcoal">Social Media Integration is an Elite Feature</p>
+                                    <p className="text-[11px] text-muted-foreground">Upgrade to Elite to connect Instagram, Twitter, LinkedIn & Facebook on your public profile.</p>
+                                    <Link href="/payout?tier=elite" className="inline-block pt-1">
+                                        <Button size="sm" className="h-8 px-4 rounded-xl bg-charcoal text-cream text-[10px] font-bold uppercase tracking-widest">
+                                            Upgrade to Elite
+                                        </Button>
+                                    </Link>
+                                </div>
+                            ) : (
+                                <div className="space-y-4">
                                 <div className="space-y-3">
                                     <div className="relative group">
                                         <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground group-focus-within:text-pink-600 transition-colors">
@@ -745,7 +766,8 @@ export default function PlannerPortfolio() {
                                         </div>
                                     </div>
                                 </div>
-                            </div>
+                                </div>
+                            )}
                         </div>
                     </Card>
 
@@ -767,30 +789,40 @@ export default function PlannerPortfolio() {
                             </div>
 
                             <div className="space-y-6">
-                                {/* Cover Image */}
+                                {/* Cover Image (Custom Branding — Elite) */}
                                 <div className="space-y-2">
                                     <div className="flex items-center justify-between">
-                                        <label className="text-[9px] font-bold text-muted-foreground uppercase">Cover Image</label>
-                                        <label className={`relative inline-flex items-center justify-center cursor-pointer rounded-lg border border-border/60 bg-surface px-2.5 py-1 text-[10px] font-semibold text-charcoal shadow-sm hover:bg-black/5 transition-all select-none shrink-0 ${isSavingImages ? 'opacity-50 pointer-events-none' : ''}`}>
-                                            <Plus size={11} className="mr-1 shrink-0" />
-                                            <span>Upload</span>
-                                            <input
-                                                type="file"
-                                                accept="image/*"
-                                                onChange={handleCoverUpload}
-                                                disabled={isSavingImages}
-                                                className="sr-only"
-                                            />
-                                        </label>
+                                        <div className="flex items-center gap-2">
+                                            <label className="text-[9px] font-bold text-muted-foreground uppercase">Cover Image</label>
+                                            {!capabilities.hasCustomBranding && (
+                                                <Link href="/payout?tier=elite" className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 text-[8px] font-black uppercase tracking-widest">
+                                                    Elite Branding
+                                                </Link>
+                                            )}
+                                        </div>
+                                        {capabilities.hasCustomBranding && (
+                                            <label className={`relative inline-flex items-center justify-center cursor-pointer rounded-lg border border-border/60 bg-surface px-2.5 py-1 text-[10px] font-semibold text-charcoal shadow-sm hover:bg-black/5 transition-all select-none shrink-0 ${isSavingImages ? 'opacity-50 pointer-events-none' : ''}`}>
+                                                <Plus size={11} className="mr-1 shrink-0" />
+                                                <span>Upload</span>
+                                                <input
+                                                    type="file"
+                                                    accept="image/*"
+                                                    onChange={handleCoverUpload}
+                                                    disabled={isSavingImages}
+                                                    className="sr-only"
+                                                />
+                                            </label>
+                                        )}
                                     </div>
                                     <div className="relative group">
                                         <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors">
                                             <ImageIcon size={14} />
                                         </div>
                                         <Input
-                                            placeholder="Or paste an image URL..."
+                                            placeholder={capabilities.hasCustomBranding ? "Or paste an image URL..." : "Upgrade to Elite for custom cover branding"}
                                             className="h-9 pl-10 bg-surface border-border/60 text-xs text-muted-foreground"
                                             value={profileImages.cover_image_url}
+                                            disabled={!capabilities.hasCustomBranding}
                                             onChange={(e) => setProfileImages({ ...profileImages, cover_image_url: e.target.value })}
                                         />
                                     </div>

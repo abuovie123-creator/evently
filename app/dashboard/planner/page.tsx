@@ -4,11 +4,12 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import Link from "next/link";
-import { Crown, Sparkles, ArrowUpRight, Check, Calendar, Image as ImageIcon, Star, TrendingUp, X, Send, MessageCircle } from "lucide-react";
+import { Crown, Sparkles, ArrowUpRight, Check, Calendar, Image as ImageIcon, Star, TrendingUp, X, Send, MessageCircle, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useEffect, useState, useCallback } from "react";
 import { Input } from "@/components/ui/Input";
 import { BookingCountdown } from "@/components/BookingCountdown";
+import { getTierCapabilities, normalizePlanId, getNextUpgradeTier, TierCapabilities, PlanTierId } from "@/lib/plans";
 
 const ProfileVisibilityChart = ({ data }: { data: number[] }) => {
     const max = Math.max(...data, 1);
@@ -135,6 +136,8 @@ export default function PlannerDashboard() {
             directMessaging: false,
         },
     });
+    const [tierId, setTierId] = useState<PlanTierId>("starter");
+    const [capabilities, setCapabilities] = useState<TierCapabilities>(getTierCapabilities("starter"));
 
     const [unavailableDates, setUnavailableDates] = useState<string[]>([]);
     const [newBlockedDate, setNewBlockedDate] = useState("");
@@ -237,23 +240,31 @@ export default function PlannerDashboard() {
 
         if (profile && settings) {
             const plans = settings.subscription_plans || [];
-            const userPlan = plans.find((p: any) => p.id === (profile.plan_id || 'starter')) || plans[0];
+            const prelimCaps = getTierCapabilities(profile.plan_id, profile.subscription_end_date);
+            const userPlan = plans.find((p: any) => normalizePlanId(p.id) === prelimCaps.tierId) || plans[0];
+            const effectiveCaps = getTierCapabilities(profile.plan_id, profile.subscription_end_date, userPlan);
+            setTierId(effectiveCaps.tierId);
+            setCapabilities(effectiveCaps);
 
             if (userPlan) {
                 setCurrentPlan({
                     name: userPlan.name,
-                    price: `₦${Number(userPlan.price).toLocaleString()}`,
-                    period: userPlan.period,
-                    renewalDate: profile.subscription_end_date ? new Date(profile.subscription_end_date).toLocaleDateString() : 'N/A',
-                    daysLeft: profile.subscription_end_date ? Math.max(0, Math.ceil((new Date(profile.subscription_end_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24))) : 0,
+                    price: Number(userPlan.price) === 0 ? "Free" : `₦${Number(userPlan.price).toLocaleString()}`,
+                    period: Number(userPlan.price) === 0 ? "forever" : userPlan.period,
+                    renewalDate: effectiveCaps.tierId !== "starter" && profile.subscription_end_date
+                        ? new Date(profile.subscription_end_date).toLocaleDateString()
+                        : "Free Forever",
+                    daysLeft: effectiveCaps.tierId !== "starter" && profile.subscription_end_date
+                        ? Math.max(0, Math.ceil((new Date(profile.subscription_end_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+                        : 0,
                     usage: {
                         portfolioImages: {
                             used: imageCount || 0,
-                            total: userPlan.imageLimit === -1 ? 999 : (userPlan.imageLimit || (userPlan.id === 'starter' ? 5 : 25))
+                            total: effectiveCaps.imageLimit === -1 ? 9999 : effectiveCaps.imageLimit
                         },
-                        featuredListing: userPlan.features.some((f: string) => f.toLowerCase().includes('featured')),
-                        analytics: userPlan.features.some((f: string) => f.toLowerCase().includes('analytics')),
-                        directMessaging: userPlan.features.some((f: string) => f.toLowerCase().includes('messaging')),
+                        featuredListing: effectiveCaps.hasFeaturedListing,
+                        analytics: effectiveCaps.hasAnalytics,
+                        directMessaging: effectiveCaps.hasDirectMessaging,
                     }
                 });
             }
@@ -668,10 +679,29 @@ export default function PlannerDashboard() {
                         </div>
                         <div className="flex items-center gap-2 px-3 py-1 bg-green-500/10 border border-green-500/20 text-green-400 text-[10px] font-black uppercase tracking-widest rounded-full">
                             <TrendingUp size={12} />
-                            {viewTrendBadge}
+                            {capabilities.hasAnalytics ? viewTrendBadge : "Pro Analytics"}
                         </div>
                     </div>
-                    <ProfileVisibilityChart data={visibilityData} />
+                    {capabilities.hasAnalytics ? (
+                        <ProfileVisibilityChart data={visibilityData} />
+                    ) : (
+                        <div className="relative h-48 flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-charcoal/[0.03] border border-dashed border-charcoal/15 space-y-3">
+                            <div className="w-10 h-10 rounded-full bg-amber-500/10 text-amber-600 flex items-center justify-center">
+                                <Lock size={18} />
+                            </div>
+                            <div className="space-y-1">
+                                <p className="text-sm font-bold text-charcoal">Advanced Analytics Locked</p>
+                                <p className="text-xs text-muted-foreground max-w-sm">
+                                    Upgrade to Pro or Elite to unlock 7-day profile visibility trends and conversion insights.
+                                </p>
+                            </div>
+                            <Link href="/payout?tier=pro">
+                                <Button size="sm" className="bg-charcoal text-cream hover:bg-charcoal/90 rounded-2xl text-[10px] font-bold uppercase tracking-widest">
+                                    Upgrade to Pro
+                                </Button>
+                            </Link>
+                        </div>
+                    )}
                 </Card>
 
                 <div className="grid grid-cols-2 gap-3 sm:gap-4 h-full">
@@ -727,12 +757,27 @@ export default function PlannerDashboard() {
                                         <ArrowUpRight size={14} className="inline ml-1 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                                     </Button>
                                 </Link>
-                                <Link href="/payout?tier=elite" className="flex-1 md:flex-initial">
-                                    <Button size="sm" className="w-full bg-gradient-to-r from-amber-500 to-orange-500 text-white border-none hover:shadow-lg hover:shadow-amber-500/25 group">
-                                        <Crown size={14} className="inline mr-1" />
-                                        Upgrade to Elite
-                                    </Button>
-                                </Link>
+                                {(() => {
+                                    const nextTier = getNextUpgradeTier(tierId);
+                                    if (nextTier) {
+                                        return (
+                                            <Link href={`/payout?tier=${nextTier}`} className="flex-1 md:flex-initial">
+                                                <Button size="sm" className="w-full bg-gradient-to-r from-amber-500 to-orange-500 text-white border-none hover:shadow-lg hover:shadow-amber-500/25 group">
+                                                    <Crown size={14} className="inline mr-1" />
+                                                    Upgrade to {nextTier === "pro" ? "Pro" : "Elite"}
+                                                </Button>
+                                            </Link>
+                                        );
+                                    }
+                                    return (
+                                        <Link href="/dashboard/planner/billing" className="flex-1 md:flex-initial">
+                                            <Button size="sm" className="w-full bg-gradient-to-r from-amber-500 to-orange-500 text-white border-none">
+                                                <Crown size={14} className="inline mr-1" />
+                                                Elite Active
+                                            </Button>
+                                        </Link>
+                                    );
+                                })()}
                             </div>
                         </div>
 
@@ -746,12 +791,18 @@ export default function PlannerDashboard() {
                                 </div>
                                 <p className="text-lg font-bold">
                                     {currentPlan.usage.portfolioImages.used}
-                                    <span className="text-gray-500 font-normal text-sm">/{currentPlan.usage.portfolioImages.total}</span>
+                                    <span className="text-gray-500 font-normal text-sm">
+                                        /{currentPlan.usage.portfolioImages.total >= 9999 ? "∞" : currentPlan.usage.portfolioImages.total}
+                                    </span>
                                 </p>
                                 <div className="w-full h-1.5 bg-foreground/5 rounded-full overflow-hidden">
                                     <div
                                         className="h-full bg-gradient-to-r from-amber-600 to-amber-400 rounded-full transition-all duration-1000"
-                                        style={{ width: `${(currentPlan.usage.portfolioImages.used / currentPlan.usage.portfolioImages.total) * 100}%` }}
+                                        style={{
+                                            width: `${currentPlan.usage.portfolioImages.total >= 9999
+                                                ? 100
+                                                : Math.min(100, (currentPlan.usage.portfolioImages.used / currentPlan.usage.portfolioImages.total) * 100)}%`
+                                        }}
                                     />
                                 </div>
                             </div>
@@ -777,19 +828,31 @@ export default function PlannerDashboard() {
                         </div>
 
                         {/* Renewal Notice */}
-                        <div className="p-4 bg-charcoal/5 border border-charcoal/10 rounded-3xl flex items-center justify-between">
+                        <div className="p-4 bg-charcoal/5 border border-charcoal/10 rounded-3xl flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-3">
                                 <Calendar size={16} className="text-amber-600" />
                                 <span className="text-sm text-muted-foreground">
-                                    Your subscription renews in <span className="font-bold text-foreground">{currentPlan.daysLeft} days</span>
+                                    {tierId === "starter"
+                                        ? "You are on the Free Starter tier. Upgrade anytime to unlock Pro & Elite tools."
+                                        : <>Your subscription renews in <span className="font-bold text-foreground">{currentPlan.daysLeft} days</span></>}
                                 </span>
                             </div>
-                            <Link
-                                href="/dashboard/planner/billing"
-                                className="text-xs font-bold text-amber-600 hover:text-blue-300 transition-colors"
-                            >
-                                Manage Billing
-                            </Link>
+                            <div className="flex items-center gap-4">
+                                {capabilities.hasDedicatedManager && (
+                                    <Link
+                                        href="/dashboard/client/support"
+                                        className="text-xs font-bold text-green-600 hover:underline"
+                                    >
+                                        24/7 Priority Support & Account Manager →
+                                    </Link>
+                                )}
+                                <Link
+                                    href="/dashboard/planner/billing"
+                                    className="text-xs font-bold text-amber-600 hover:text-blue-300 transition-colors"
+                                >
+                                    Manage Billing
+                                </Link>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -797,7 +860,7 @@ export default function PlannerDashboard() {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 {/* Availability Calendar (Pro/Elite Only) */}
-                {(currentPlan.name.toLowerCase() === 'pro' || currentPlan.name.toLowerCase() === 'elite') && (
+                {capabilities.isProOrElite && (
                     <Card className="lg:col-span-2 p-6 border-border space-y-4" hover={false}>
                         <div className="space-y-1">
                             <h3 className="text-xl font-bold flex items-center gap-2">

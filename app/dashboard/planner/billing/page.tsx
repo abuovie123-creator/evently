@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ArrowLeft, Check, Sparkles, Zap, Shield, CreditCard, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
+import { normalizePlanId, sortPlansByTier, getTierPriorityRank, getNextUpgradeTier, getTierCapabilities, PlanTierId } from "@/lib/plans";
 
 interface PlanFeature {
     id: string;
@@ -22,8 +23,9 @@ export default function PlannerBillingPage() {
     const { showToast } = useToast();
     const [isLoading, setIsLoading] = useState(true);
     const [plans, setPlans] = useState<PlanFeature[]>([]);
-    const [currentPlanId, setCurrentPlanId] = useState<string>("starter");
+    const [currentPlanId, setCurrentPlanId] = useState<PlanTierId>("starter");
     const [subscriptionEndDate, setSubscriptionEndDate] = useState<string | null>(null);
+    const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
 
     useEffect(() => {
         const fetchBillingData = async () => {
@@ -39,7 +41,7 @@ export default function PlannerBillingPage() {
                 .single();
 
             if (settings?.subscription_plans) {
-                setPlans(settings.subscription_plans);
+                setPlans(sortPlansByTier(settings.subscription_plans));
             }
 
             // Fetch user profile plan
@@ -50,7 +52,7 @@ export default function PlannerBillingPage() {
                 .single();
 
             if (profile) {
-                setCurrentPlanId(profile.plan_id || 'starter');
+                setCurrentPlanId(normalizePlanId(profile.plan_id, profile.subscription_end_date));
                 setSubscriptionEndDate(profile.subscription_end_date);
             }
 
@@ -67,6 +69,14 @@ export default function PlannerBillingPage() {
         if (name.toLowerCase().includes("pro")) return <Zap size={24} className="text-yellow-400" />;
         return <Shield size={24} className="text-amber-600" />;
     };
+
+    const currentPlanObj = plans.find((p) => normalizePlanId(p.id) === currentPlanId);
+    const capabilities = getTierCapabilities(currentPlanId, subscriptionEndDate, currentPlanObj);
+    const nextTier = getNextUpgradeTier(currentPlanId, subscriptionEndDate);
+    const currentRank = getTierPriorityRank(currentPlanId, subscriptionEndDate);
+    const daysRemaining = subscriptionEndDate
+        ? Math.max(0, Math.ceil((new Date(subscriptionEndDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+        : null;
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500 max-w-6xl mx-auto">
@@ -87,21 +97,32 @@ export default function PlannerBillingPage() {
             {/* Current Plan Overview */}
             <div className="flex flex-col md:flex-row gap-8">
                 <Card className="flex-1 p-8 space-y-6 bg-gradient-to-br from-charcoal/[0.05] to-purple-600/[0.05] border-foreground/10 shadow-2xl rounded-3xl" hover={false}>
-                    <div className="flex items-center gap-3 mb-6">
-                        <div className="p-3 bg-charcoal/5 rounded-3xl text-charcoal">
-                            <CreditCard size={24} />
+                    <div className="flex items-center justify-between flex-wrap gap-4 mb-2">
+                        <div className="flex items-center gap-3">
+                            <div className="p-3 bg-charcoal/5 rounded-3xl text-charcoal">
+                                <CreditCard size={24} />
+                            </div>
+                            <div>
+                                <h2 className="text-xl font-bold">Current Subscription</h2>
+                                <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">Active Plan</p>
+                            </div>
                         </div>
-                        <div>
-                            <h2 className="text-xl font-bold">Current Subscription</h2>
-                            <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">Active Plan</p>
-                        </div>
+                        {daysRemaining !== null && currentPlanId !== "starter" && (
+                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${
+                                daysRemaining <= 7
+                                    ? "bg-amber-500/10 text-amber-600 border-amber-500/30"
+                                    : "bg-green-500/10 text-green-600 border-green-500/20"
+                            }`}>
+                                {daysRemaining} {daysRemaining === 1 ? "day" : "days"} remaining
+                            </span>
+                        )}
                     </div>
 
                     <div className="space-y-2">
                         <h3 className="text-4xl font-black tracking-tighter uppercase">
-                            {plans.find(p => p.id === currentPlanId)?.name || 'Starter'} Plan
+                            {currentPlanObj?.name || currentPlanId} Plan
                         </h3>
-                        {subscriptionEndDate ? (
+                        {subscriptionEndDate && currentPlanId !== "starter" ? (
                             <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                                 Renews on <strong className="text-foreground">{new Date(subscriptionEndDate).toLocaleDateString()}</strong>
                             </p>
@@ -110,10 +131,25 @@ export default function PlannerBillingPage() {
                         )}
                     </div>
 
-                    <div className="pt-6 border-t border-foreground/10">
-                        <Link href="/payout">
+                    {/* Active Capabilities Summary */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                        {[
+                            { label: "Portfolio Limit", value: capabilities.imageLimit === -1 ? "Unlimited" : `${capabilities.imageLimit} images`, active: true },
+                            { label: "Verified Badge", value: capabilities.hasVerifiedBadge ? "Active" : "Pro+", active: capabilities.hasVerifiedBadge },
+                            { label: "Directory Boost", value: capabilities.hasTopPlacement ? "Top Placement" : capabilities.hasFeaturedListing ? "Featured" : "Standard", active: capabilities.hasFeaturedListing },
+                            { label: "Social & Branding", value: capabilities.hasSocialIntegration ? "Unlocked" : "Elite", active: capabilities.hasSocialIntegration },
+                        ].map((cap) => (
+                            <div key={cap.label} className="p-3 rounded-2xl bg-background/60 border border-foreground/10">
+                                <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">{cap.label}</p>
+                                <p className={`text-xs font-black mt-1 ${cap.active ? "text-foreground" : "text-muted-foreground/60"}`}>{cap.value}</p>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="pt-6 border-t border-foreground/10 flex flex-wrap gap-3">
+                        <Link href={`/payout?tier=${nextTier || "elite"}&cycle=${billingCycle}`}>
                             <Button className="h-14 px-8 rounded-3xl font-black uppercase tracking-widest text-xs bg-foreground hover:bg-foreground/90 text-background shadow-xl shadow-foreground/10 transition-all w-full md:w-auto">
-                                Upgrade Plan / Payout <ExternalLink size={14} className="ml-2" />
+                                {nextTier ? `Upgrade to ${nextTier.toUpperCase()}` : "Renew Elite Plan"} <ExternalLink size={14} className="ml-2" />
                             </Button>
                         </Link>
                     </div>
@@ -122,10 +158,34 @@ export default function PlannerBillingPage() {
 
             {/* Pricing Tiers Table */}
             <div className="pt-8">
-                <h3 className="text-xl font-bold mb-6">Available Tiers</h3>
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+                    <h3 className="text-xl font-bold">Available Tiers</h3>
+                    <div className="inline-flex items-center rounded-2xl border border-foreground/10 bg-background p-1">
+                        {(["monthly", "yearly"] as const).map((cycle) => (
+                            <button
+                                key={cycle}
+                                type="button"
+                                onClick={() => setBillingCycle(cycle)}
+                                className={`px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                                    billingCycle === cycle
+                                        ? "bg-foreground text-background"
+                                        : "text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                {cycle === "yearly" ? "Yearly (-20%)" : "Monthly"}
+                            </button>
+                        ))}
+                    </div>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {plans.map((plan) => {
-                        const isCurrent = plan.id === currentPlanId;
+                        const planTier = normalizePlanId(plan.id);
+                        const planRank = getTierPriorityRank(planTier);
+                        const isCurrent = planTier === currentPlanId;
+                        const isUpgrade = planRank > currentRank;
+                        const isDowngrade = planRank < currentRank;
+                        const basePrice = Number(plan.price) || 0;
+                        const displayPrice = basePrice === 0 ? 0 : billingCycle === "yearly" ? basePrice * 10 : basePrice;
 
                         return (
                             <Card
@@ -147,8 +207,12 @@ export default function PlannerBillingPage() {
                                         <h4 className="text-xl font-black uppercase tracking-tight">{plan.name}</h4>
                                     </div>
                                     <div className="flex items-baseline gap-1">
-                                        <span className="text-4xl font-black tracking-tighter">₦{Number(plan.price).toLocaleString()}</span>
-                                        <span className="text-sm text-muted-foreground">/{plan.period}</span>
+                                        <span className="text-4xl font-black tracking-tighter">
+                                            {displayPrice === 0 ? "Free" : `₦${displayPrice.toLocaleString()}`}
+                                        </span>
+                                        {displayPrice > 0 && (
+                                            <span className="text-sm text-muted-foreground">/{billingCycle === "yearly" ? "year" : plan.period || "month"}</span>
+                                        )}
                                     </div>
 
                                     <ul className="space-y-4 pt-6 border-t border-foreground/10">
@@ -161,6 +225,32 @@ export default function PlannerBillingPage() {
                                             </li>
                                         ))}
                                     </ul>
+
+                                    {isUpgrade && basePrice > 0 && (
+                                        <div className="pt-4">
+                                            <Link href={`/payout?tier=${planTier}&cycle=${billingCycle}`}>
+                                                <Button className="w-full rounded-2xl font-bold uppercase tracking-widest text-[10px]">
+                                                    Upgrade to {plan.name}
+                                                </Button>
+                                            </Link>
+                                        </div>
+                                    )}
+                                    {isCurrent && basePrice > 0 && (
+                                        <div className="pt-4">
+                                            <Link href={`/payout?tier=${planTier}&cycle=${billingCycle}`}>
+                                                <Button variant="outline" className="w-full rounded-2xl font-bold uppercase tracking-widest text-[10px]">
+                                                    Renew {plan.name}
+                                                </Button>
+                                            </Link>
+                                        </div>
+                                    )}
+                                    {isDowngrade && (
+                                        <div className="pt-4">
+                                            <Button variant="outline" disabled className="w-full rounded-2xl font-bold uppercase tracking-widest text-[10px] opacity-60">
+                                                Included in Your Plan
+                                            </Button>
+                                        </div>
+                                    )}
                                 </div>
                             </Card>
                         );

@@ -4,7 +4,9 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
     try {
-        const { tierId, amount, userId, email } = await req.json();
+        const { tierId, amount, cycle, userId, email } = await req.json();
+        const billingCycle = cycle === 'yearly' ? 'yearly' : 'monthly';
+        const origin = new URL(req.url).origin;
 
         // 1. Secret Key Check
         const secretKey = process.env.PAYSTACK_SECRET_KEY;
@@ -12,14 +14,14 @@ export async function POST(req: Request) {
             // For Sandbox/Demo mode if key is missing, mock success
             console.warn("PAYSTACK_SECRET_KEY not found. Operating in mock mode.");
             return NextResponse.json({
-                authorizationUrl: `${new URL(req.url).origin}/payout/success?gateway=paystack&tier=${tierId}`
+                authorizationUrl: `${origin}/payout/success?gateway=paystack&tier=${tierId}&cycle=${billingCycle}&amount=${amount || 0}`
             });
         }
 
         const params = JSON.stringify({
             email,
-            amount: amount * 100, // Paystack operates in kobo
-            callback_url: `${new URL(req.url).origin}/api/webhooks/paystack`,
+            amount: Number(amount) * 100, // Paystack operates in kobo
+            callback_url: `${origin}/payout/success?gateway=paystack&tier=${tierId}&cycle=${billingCycle}&amount=${amount || 0}`,
             metadata: {
                 custom_fields: [
                     {
@@ -31,6 +33,11 @@ export async function POST(req: Request) {
                         display_name: "Tier Upgrade ID",
                         variable_name: "tier_id",
                         value: tierId
+                    },
+                    {
+                        display_name: "Billing Cycle",
+                        variable_name: "billing_cycle",
+                        value: billingCycle
                     }
                 ]
             }

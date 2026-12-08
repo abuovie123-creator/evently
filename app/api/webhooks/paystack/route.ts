@@ -25,6 +25,7 @@ export async function POST(req: Request) {
             // Extract the metadata attached during checkout initialization
             const profile_id = payload.data?.metadata?.custom_fields?.[0]?.value || payload.data?.meta?.profile_id;
             const tier_id = payload.data?.metadata?.custom_fields?.[1]?.value || payload.data?.meta?.tier_id;
+            const cycle = payload.data?.metadata?.custom_fields?.[2]?.value || payload.data?.meta?.cycle || 'monthly';
             const amount = payload.data?.amount;
 
             if (!profile_id || !tier_id) {
@@ -34,7 +35,11 @@ export async function POST(req: Request) {
 
             // 2. Perform Account Upgrade
             const futureDate = new Date();
-            futureDate.setMonth(futureDate.getMonth() + 1); // Mock 1 Month Addition
+            if (cycle === 'yearly') {
+                futureDate.setFullYear(futureDate.getFullYear() + 1);
+            } else {
+                futureDate.setMonth(futureDate.getMonth() + 1);
+            }
 
             // Utilizing Service Role wrapper to penetrate auth policies from the backend
             const { error: profileError } = await supabaseAdmin
@@ -48,12 +53,25 @@ export async function POST(req: Request) {
 
             if (profileError) throw profileError;
 
-            // 3. Log into Bank Transfers ledger for Financial Auditing
+            const nairaAmount = amount ? (amount / 100) : 0;
+
+            // 3. Log into transactions for automated billing & invoices
+            await supabaseAdmin
+                .from('transactions')
+                .insert({
+                    profile_id: profile_id,
+                    amount: nairaAmount,
+                    status: 'completed',
+                    method: 'paystack',
+                    plan_name: `${String(tier_id).toUpperCase()} (${cycle})`
+                });
+
+            // 4. Log into Bank Transfers ledger for Financial Auditing
             const { error: ledgerError } = await supabaseAdmin
                 .from('bank_transfers')
                 .insert({
                     profile_id: profile_id,
-                    amount: amount ? (amount / 100) : 0, // Converting kobo
+                    amount: nairaAmount, // Converting kobo
                     target_tier: tier_id,
                     status: 'approved', // Auto-approved by gateway
                     screenshot_url: `gateway_auto_generated_${Date.now()}` // Mock receipt identifier

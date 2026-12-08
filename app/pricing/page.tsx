@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Check, Sparkles, Crown, Zap, ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { normalizePlanId, sortPlansByTier, getTierPriorityRank, PlanTierId } from "@/lib/plans";
 
 const tiers = [
     {
@@ -75,6 +76,7 @@ const tiers = [
 export default function PricingPage() {
     const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
     const [isLoggedIn, setIsLoggedIn] = useState(false);
+    const [currentPlanId, setCurrentPlanId] = useState<string | null>(null);
     const [dynamicTiers, setDynamicTiers] = useState(tiers);
     const [isLoading, setIsLoading] = useState(true);
 
@@ -82,9 +84,20 @@ export default function PricingPage() {
         const init = async () => {
             const supabase = createClient();
 
-            // 1. Check Auth
+            // 1. Check Auth & Current Plan
             const { data: { session } } = await supabase.auth.getSession();
             setIsLoggedIn(!!session);
+
+            if (session?.user?.id) {
+                const { data: profile } = await supabase
+                    .from('profiles')
+                    .select('plan_id, subscription_end_date')
+                    .eq('id', session.user.id)
+                    .single();
+                if (profile) {
+                    setCurrentPlanId(normalizePlanId(profile.plan_id, profile.subscription_end_date));
+                }
+            }
 
             // 2. Fetch Pricing from Platform Settings
             const { data: settings } = await supabase
@@ -96,20 +109,20 @@ export default function PricingPage() {
             if (settings?.subscription_plans) {
                 const dbPlans = settings.subscription_plans;
 
-                // Merge DB data with local UI metadata
-                const merged = tiers.map(tier => {
+                // Merge DB data with local UI metadata and preserve tier order (Starter -> Pro -> Elite)
+                const merged = sortPlansByTier(tiers.map(tier => {
                     const dbPlan = dbPlans.find((p: any) => p.id === tier.id);
                     if (dbPlan) {
                         return {
                             ...tier,
                             name: dbPlan.name || tier.name,
-                            price: dbPlan.price === "0" ? "Free" : `₦${parseInt(dbPlan.price).toLocaleString()}`,
+                            price: dbPlan.price === "0" || Number(dbPlan.price) === 0 ? "Free" : `₦${parseInt(dbPlan.price).toLocaleString()}`,
                             features: dbPlan.features || tier.features,
                             period: dbPlan.period ? `/${dbPlan.period}` : tier.period
                         };
                     }
                     return tier;
-                });
+                }));
                 setDynamicTiers(merged);
             }
             setIsLoading(false);
@@ -241,24 +254,47 @@ export default function PricingPage() {
                                 </div>
 
                                 {/* CTA */}
-                                <Link
-                                    href={isLoggedIn
-                                        ? (tier.id === 'starter' ? '/dashboard/planner' : `/payout?tier=${tier.id}`)
-                                        : "/auth/register"
-                                    }
-                                    className="block"
-                                >
-                                    <Button
-                                        className={`w-full h-13 rounded-2xl font-bold uppercase tracking-widest text-[10px] transition-all duration-300 ${tier.popular
-                                            ? "bg-charcoal text-cream hover:bg-black shadow-lg shadow-charcoal/20"
-                                            : "bg-transparent border border-charcoal/30 text-charcoal hover:bg-charcoal hover:text-cream hover:border-charcoal"
-                                            }`}
-                                        variant={tier.popular ? "primary" : "outline"}
-                                        size="lg"
-                                    >
-                                        {tier.cta}
-                                    </Button>
-                                </Link>
+                                {(() => {
+                                    const currentRank = isLoggedIn && currentPlanId ? getTierPriorityRank(currentPlanId) : 0;
+                                    const tierRank = getTierPriorityRank(tier.id as PlanTierId);
+                                    const isCurrent = isLoggedIn && currentPlanId === tier.id;
+                                    const isDowngrade = isLoggedIn && currentRank > tierRank;
+                                    const href = !isLoggedIn
+                                        ? "/auth/register"
+                                        : isCurrent || isDowngrade
+                                            ? "/dashboard/planner/billing"
+                                            : tier.id === "starter"
+                                                ? "/dashboard/planner"
+                                                : `/payout?tier=${tier.id}&cycle=${billingCycle}`;
+
+                                    const label = !isLoggedIn
+                                        ? tier.cta
+                                        : isCurrent
+                                            ? "Current Plan"
+                                            : isDowngrade
+                                                ? "Included in Your Plan"
+                                                : tier.cta;
+
+                                    return (
+                                        <Link href={href} className="block">
+                                            <Button
+                                                className={`w-full h-13 rounded-2xl font-bold uppercase tracking-widest text-[10px] transition-all duration-300 ${
+                                                    isCurrent
+                                                        ? "bg-charcoal/10 text-charcoal border border-charcoal/20"
+                                                        : isDowngrade
+                                                            ? "bg-transparent border border-charcoal/15 text-charcoal/50 hover:bg-charcoal/5"
+                                                            : tier.popular
+                                                                ? "bg-charcoal text-cream hover:bg-black shadow-lg shadow-charcoal/20"
+                                                                : "bg-transparent border border-charcoal/30 text-charcoal hover:bg-charcoal hover:text-cream hover:border-charcoal"
+                                                }`}
+                                                variant={isCurrent || isDowngrade ? "outline" : tier.popular ? "primary" : "outline"}
+                                                size="lg"
+                                            >
+                                                {label}
+                                            </Button>
+                                        </Link>
+                                    );
+                                })()}
                             </Card>
                         </div>
                     );

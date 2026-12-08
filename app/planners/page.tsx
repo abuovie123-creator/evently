@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Search, Star, Filter, X, Check, ArrowLeft, ArrowRight, ChevronDown } from "lucide-react";
+import { getTierCapabilities, getTierPriorityRank, PlanTierId } from "@/lib/plans";
 
 interface PlannerProfile {
     id: string;
@@ -17,6 +18,8 @@ interface PlannerProfile {
     username: string;
     review_count: number;
     is_verified?: boolean;
+    tier_id?: PlanTierId;
+    tier_rank?: number;
     bio?: string;
 }
 
@@ -47,7 +50,7 @@ export default function PlannersPage() {
             const { data, error } = await supabase
                 .from('profiles')
                 .select(`
-                    id, full_name, role, username, category, location, rating, review_count, avatar_url, cover_image_url, bio,
+                    id, full_name, role, username, category, location, rating, review_count, avatar_url, cover_image_url, bio, plan_id, subscription_end_date,
                     planners (is_verified)
                 `)
                 .eq('role', 'planner');
@@ -55,16 +58,21 @@ export default function PlannersPage() {
             if (error) {
                 console.error("Error fetching planners:", error);
             } else if (data) {
-                setPlanners(data.map((p: any) => ({
-                    ...p,
-                    full_name: p.full_name || (p.username ? `@${p.username}` : "Unknown Planner"),
-                    category: p.category || "Elite Concierge",
-                    location: p.location || "Destinations Worldwide",
-                    rating: p.rating || 5.0,
-                    review_count: p.review_count || 0,
-                    avatar_url: p.avatar_url || "/placeholder-avatar.svg",
-                    is_verified: p.planners?.is_verified || false
-                })));
+                setPlanners(data.map((p: any) => {
+                    const caps = getTierCapabilities(p.plan_id, p.subscription_end_date);
+                    return {
+                        ...p,
+                        full_name: p.full_name || (p.username ? `@${p.username}` : "Unknown Planner"),
+                        category: p.category || "Elite Concierge",
+                        location: p.location || "Destinations Worldwide",
+                        rating: p.rating || 5.0,
+                        review_count: p.review_count || 0,
+                        avatar_url: p.avatar_url || "/placeholder-avatar.svg",
+                        is_verified: Boolean(p.planners?.is_verified || caps.hasVerifiedBadge),
+                        tier_id: caps.tierId,
+                        tier_rank: getTierPriorityRank(p.plan_id, p.subscription_end_date)
+                    };
+                }));
             }
             setLoading(false);
         };
@@ -99,6 +107,8 @@ export default function PlannersPage() {
     const sortedPlanners = [...filteredPlanners].sort((a, b) => {
         if (sortBy === "TOP RATED") return b.rating - a.rating;
         if (sortBy === "MOST ACTIVE") return b.review_count - a.review_count;
+        const rankDiff = (b.tier_rank || 1) - (a.tier_rank || 1);
+        if (rankDiff !== 0) return rankDiff;
         if (a.is_verified === b.is_verified) return b.rating - a.rating;
         return a.is_verified ? -1 : 1;
     });
@@ -299,11 +309,19 @@ export default function PlannersPage() {
                                     <div className="space-y-3">
                                         <div className="flex justify-between items-center text-[8px] md:text-[9px] uppercase tracking-[0.2em] text-[#8B7355] font-bold">
                                             <span className="truncate pr-2">{planner.category}</span>
-                                            {planner.is_verified && (
-                                                <span className="flex items-center gap-1 shrink-0">
-                                                    <Check size={10} strokeWidth={3} /> VERIFIED
-                                                </span>
-                                            )}
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                {planner.tier_id === "elite" && (
+                                                    <span className="px-2 py-0.5 bg-[#1C1A16] text-[#FAF8F3] text-[8px] font-bold">ELITE</span>
+                                                )}
+                                                {planner.tier_id === "pro" && (
+                                                    <span className="px-2 py-0.5 bg-[#C4A55A]/20 text-[#8B7355] text-[8px] font-bold">FEATURED</span>
+                                                )}
+                                                {planner.is_verified && (
+                                                    <span className="flex items-center gap-1 shrink-0">
+                                                        <Check size={10} strokeWidth={3} /> VERIFIED
+                                                    </span>
+                                                )}
+                                            </div>
                                         </div>
                                         <h3 className="font-serif text-2xl md:text-3xl text-[#1C1A16] group-hover:text-[#8B7355] transition-colors leading-tight truncate">
                                             {planner.full_name}

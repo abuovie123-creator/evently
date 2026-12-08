@@ -4,7 +4,9 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
     try {
-        const { tierId, amount, userId, email } = await req.json();
+        const { tierId, amount, cycle, userId, email } = await req.json();
+        const billingCycle = cycle === 'yearly' ? 'yearly' : 'monthly';
+        const origin = new URL(req.url).origin;
 
         // 1. Secret Key Check
         const secretKey = process.env.FLUTTERWAVE_SECRET_KEY;
@@ -12,7 +14,7 @@ export async function POST(req: Request) {
             // For Sandbox/Demo mode if key is missing, mock success
             console.warn("FLUTTERWAVE_SECRET_KEY not found. Operating in mock mode.");
             return NextResponse.json({
-                authorizationUrl: `${new URL(req.url).origin}/payout/success?gateway=flutterwave&tier=${tierId}`
+                authorizationUrl: `${origin}/payout/success?gateway=flutterwave&tier=${tierId}&cycle=${billingCycle}&amount=${amount || 0}`
             });
         }
 
@@ -22,14 +24,15 @@ export async function POST(req: Request) {
             tx_ref,
             amount: amount.toString(),
             currency: "NGN",
-            redirect_url: `${new URL(req.url).origin}/api/webhooks/flutterwave`,
+            redirect_url: `${origin}/payout/success?gateway=flutterwave&tier=${tierId}&cycle=${billingCycle}&amount=${amount || 0}`,
             customer: {
                 email,
                 name: "Evently Planner"
             },
             meta: {
                 profile_id: userId,
-                tier_id: tierId
+                tier_id: tierId,
+                cycle: billingCycle
             },
             customizations: {
                 title: "Evently Premium Subscription",
