@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Send, LifeBuoy, AlertCircle, CheckCircle2 } from "lucide-react";
+import { LifeBuoy, CheckCircle2 } from "lucide-react";
 import { Card } from "./ui/Card";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
@@ -52,100 +52,89 @@ export function SupportTicketForm() {
 
     if (isSuccess) {
         return (
-            <Card className="p-10 md:p-20 text-center space-y-8 animate-in zoom-in-95 duration-700 rounded-none bg-surface border border-om-border/30 shadow-none">
-                <div className="w-20 h-20 bg-charcoal/5 flex items-center justify-center mx-auto mb-8 border border-om-border/20 rounded-none">
-                    <CheckCircle2 size={32} className="text-charcoal" />
+            <Card className="p-8 md:p-12 text-center space-y-6 animate-in zoom-in-95 duration-500 rounded-2xl bg-surface border border-om-border/30 shadow-none">
+                <div className="w-14 h-14 bg-charcoal/5 rounded-2xl flex items-center justify-center mx-auto border border-om-border/20">
+                    <CheckCircle2 size={28} className="text-charcoal" />
                 </div>
-                <div className="space-y-4">
-                    <h3 className="text-3xl md:text-5xl font-serif italic text-charcoal leading-tight">Inquiry Received.</h3>
-                    <p className="text-[11px] text-[#6B5E4E] max-w-sm mx-auto leading-relaxed font-sans uppercase tracking-[0.2em] opacity-60">
-                        Our specialized concierge team has been notified and will contact you directly within your secure portal.
+                <div className="space-y-2">
+                    <h3 className="text-2xl md:text-3xl font-serif italic text-charcoal leading-tight">Ticket Submitted</h3>
+                    <p className="text-xs text-[#6B5E4E] max-w-md mx-auto leading-relaxed font-sans">
+                        Our support team has received your request and will get back to you in less than 24 hours.
                     </p>
                 </div>
-                <Button variant="outline" onClick={() => setIsSuccess(false)} className="w-full md:w-auto rounded-none px-12 h-14 border-charcoal text-charcoal hover:bg-charcoal hover:text-cream transition-all duration-500 uppercase tracking-[0.3em] text-[9px] font-bold">
-                    Submit Another Inquiry
+                <Button variant="outline" onClick={() => setIsSuccess(false)} className="w-full sm:w-auto rounded-xl px-8 h-11 border-charcoal text-charcoal hover:bg-charcoal hover:text-cream transition-all duration-300 uppercase tracking-[0.2em] text-[10px] font-bold">
+                    Submit Another Ticket
                 </Button>
             </Card>
         );
     }
 
     return (
-        <Card className="p-8 md:p-16 space-y-12 rounded-none bg-surface border border-om-border/30 shadow-none" hover={false}>
-            <div className="flex flex-col md:flex-row items-start md:items-center gap-8 border-b border-om-border/20 pb-10">
-                <div className="w-16 h-16 bg-cream flex items-center justify-center border border-om-border/40 text-charcoal shrink-0">
-                    <LifeBuoy size={28} />
+        <Card className="p-6 md:p-8 space-y-6 rounded-2xl bg-surface border border-om-border/30 shadow-none" hover={false}>
+            <div className="flex items-center gap-4 border-b border-om-border/20 pb-5">
+                <div className="w-12 h-12 rounded-xl bg-cream flex items-center justify-center border border-om-border/40 text-charcoal shrink-0">
+                    <LifeBuoy size={22} />
                 </div>
-                <div className="space-y-2">
-                    <h3 className="text-3xl md:text-4xl font-serif italic text-charcoal leading-tight">Concierge Assistance</h3>
-                    <p className="text-[10px] md:text-[11px] font-sans text-[#6B5E4E] uppercase tracking-[0.25em] opacity-60">Direct dispatch to our private estate management team.</p>
+                <div className="space-y-1">
+                    <h3 className="text-2xl font-serif italic text-charcoal leading-tight">Support Center</h3>
+                    <p className="text-xs font-sans text-[#6B5E4E] opacity-80">Let us know how we can help and we&apos;ll get to it in less than 24 hrs.</p>
                 </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-8">
-                <div className="grid grid-cols-1 gap-8">
-                    <div className="space-y-4">
-                        <label className="text-[10px] font-bold uppercase tracking-[0.3em] text-[#8B7355] ml-1">Subject of Inquiry</label>
-                        <Input
-                            required
-                            placeholder="What can we help you with?"
-                            value={subject}
-                            onChange={(e) => setSubject(e.target.value)}
-                            className="h-16 rounded-none bg-transparent border-om-border/40 focus:border-charcoal focus:ring-0 text-charcoal placeholder:text-muted-foreground/30 transition-all font-serif text-[18px]"
-                        />
-                    </div>
+            <form onSubmit={handleSubmit} className="space-y-5">
+                <div className="space-y-2">
+                    <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#8B7355] ml-1">Subject</label>
+                    <Input
+                        required
+                        placeholder="What can we help you with?"
+                        value={subject}
+                        onChange={(e) => setSubject(e.target.value)}
+                        className="h-11 rounded-xl bg-transparent border-om-border/40 focus:border-charcoal focus:ring-0 text-charcoal placeholder:text-muted-foreground/40 transition-all font-sans text-sm"
+                    />
+                </div>
 
-                    <div className="space-y-4">
-                        <label className="text-[10px] font-bold uppercase tracking-[0.3em] text-[#8B7355] ml-1">Urgency Preference</label>
-                        <div className="grid grid-cols-3 gap-3 md:gap-4">
-                            {['low', 'medium', 'high'].map((p) => (
-                                <button
-                                    key={p}
-                                    type="button"
-                                    onClick={() => setPriority(p)}
-                                    className={`h-12 text-[10px] font-bold uppercase tracking-[0.25em] transition-all border ${priority === p
-                                        ? 'bg-charcoal text-cream border-charcoal'
-                                        : 'bg-transparent border-om-border/30 text-[#6B5E4E]/60 hover:border-gold'
-                                        }`}
-                                >
-                                    {p}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="space-y-4">
-                        <label className="text-[10px] font-bold uppercase tracking-[0.3em] text-[#8B7355] ml-1">Brief Description</label>
-                        <textarea
-                            required
-                            placeholder="Provide details to assist our specialists..."
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                            rows={8}
-                            className="w-full rounded-none bg-transparent border border-om-border/40 focus:border-charcoal outline-none p-6 text-[18px] font-serif resize-none transition-all placeholder:text-muted-foreground/30 leading-relaxed"
-                        />
+                <div className="space-y-2">
+                    <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#8B7355] ml-1">Urgency</label>
+                    <div className="grid grid-cols-3 gap-2.5">
+                        {['low', 'medium', 'high'].map((p) => (
+                            <button
+                                key={p}
+                                type="button"
+                                onClick={() => setPriority(p)}
+                                className={`h-10 rounded-xl text-[10px] font-bold uppercase tracking-[0.2em] transition-all border ${priority === p
+                                    ? 'bg-charcoal text-cream border-charcoal'
+                                    : 'bg-transparent border-om-border/30 text-[#6B5E4E]/70 hover:border-gold'
+                                    }`}
+                            >
+                                {p}
+                            </button>
+                        ))}
                     </div>
                 </div>
 
-                <div className="pt-6">
-                    <Button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="w-full h-16 bg-charcoal hover:bg-forest text-cream font-bold uppercase tracking-[0.4em] text-[10px] rounded-none transition-all duration-700 border border-charcoal shadow-none"
-                    >
-                        {isSubmitting ? (
-                            <div className="w-5 h-5 border-2 border-cream/20 border-t-cream rounded-full animate-spin mx-auto" />
-                        ) : (
-                            "Protocol Dispatch"
-                        )}
-                    </Button>
+                <div className="space-y-2">
+                    <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#8B7355] ml-1">Description</label>
+                    <textarea
+                        required
+                        placeholder="Describe your issue or complaint..."
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        rows={4}
+                        className="w-full rounded-xl bg-transparent border border-om-border/40 focus:border-charcoal outline-none p-3.5 text-sm font-sans resize-none transition-all placeholder:text-muted-foreground/40 leading-relaxed"
+                    />
                 </div>
 
-                <div className="p-8 bg-charcoal/[0.02] border border-om-border/20 rounded-none flex items-start gap-6">
-                    <AlertCircle size={14} className="text-gold flex-shrink-0 mt-1" />
-                    <p className="text-[10px] text-[#6B5E4E] leading-relaxed font-sans uppercase tracking-widest opacity-60">
-                        Priority access protocols ensure response within 24 hours. For technical emergencies, please mark as "High" priority.
-                    </p>
-                </div>
+                <Button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full h-11 bg-charcoal hover:bg-forest text-cream font-bold uppercase tracking-[0.25em] text-[10px] rounded-xl transition-all duration-300 border border-charcoal shadow-none"
+                >
+                    {isSubmitting ? (
+                        <div className="w-4 h-4 border-2 border-cream/20 border-t-cream rounded-full animate-spin mx-auto" />
+                    ) : (
+                        "Submit"
+                    )}
+                </Button>
             </form>
         </Card>
     );

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
+import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
@@ -15,6 +16,8 @@ import {
     Eye,
     EyeOff,
     CheckCircle2,
+    Clock,
+    XCircle,
     Save,
     Trash2,
     ExternalLink,
@@ -26,9 +29,20 @@ import { SupportTicketForm } from "@/components/SupportTicketForm";
 
 interface Invoice {
     id: string;
+    reference: string;
+    title: string;
     date: string;
-    amount: string;
+    rawDate: string;
+    amount: number;
+    method: string;
     status: string;
+}
+
+interface PlanOption {
+    id: string;
+    name: string;
+    price: number | string;
+    period?: string;
 }
 
 interface NotificationItem {
@@ -45,30 +59,88 @@ export default function SettingsPage() {
     const [fullName, setFullName] = useState("");
     const [bio, setBio] = useState("");
     const [email, setEmail] = useState("");
+    const [plans, setPlans] = useState<PlanOption[]>([]);
+    const [invoices, setInvoices] = useState<Invoice[]>([]);
 
-    const supabase = createClient();
+    const supabase = useMemo(() => createClient(), []);
 
     React.useEffect(() => {
-        const fetchProfile = async () => {
+        const fetchProfileAndBilling = async () => {
             const { data: { session } } = await supabase.auth.getSession();
-            if (!session?.user) return;
+            if (!session?.user) {
+                setIsLoading(false);
+                return;
+            }
 
             setEmail(session.user.email || "");
 
-            const { data, error } = await supabase
-                .from('profiles')
-                .select('*')
-                .eq('id', session.user.id)
-                .single();
+            const [
+                { data: profileData, error: profileError },
+                { data: settingsData },
+                { data: txData },
+                { data: btData }
+            ] = await Promise.all([
+                supabase
+                    .from('profiles')
+                    .select('*')
+                    .eq('id', session.user.id)
+                    .single(),
+                supabase
+                    .from('platform_settings')
+                    .select('subscription_plans')
+                    .eq('id', 'default')
+                    .single(),
+                supabase
+                    .from('transactions')
+                    .select('id, amount, status, method, plan_name, created_at')
+                    .eq('profile_id', session.user.id)
+                    .order('created_at', { ascending: false }),
+                supabase
+                    .from('bank_transfers')
+                    .select('id, amount, status, target_tier, notes, created_at')
+                    .eq('profile_id', session.user.id)
+                    .order('created_at', { ascending: false })
+            ]);
 
-            if (!error && data) {
-                setProfile(data);
-                setFullName(data.full_name || "");
-                setBio(data.bio || "");
+            if (!profileError && profileData) {
+                setProfile(profileData);
+                setFullName(profileData.full_name || "");
+                setBio(profileData.bio || "");
             }
+
+            if (settingsData?.subscription_plans) {
+                setPlans(settingsData.subscription_plans);
+            }
+
+            const combined: Invoice[] = [
+                ...(txData || []).map((tx: any) => ({
+                    id: tx.id,
+                    reference: `TX-${String(tx.id).slice(0, 8).toUpperCase()}`,
+                    title: tx.plan_name || "Subscription / Boost",
+                    date: new Date(tx.created_at).toLocaleDateString('en-NG', { month: 'short', day: 'numeric', year: 'numeric' }),
+                    rawDate: tx.created_at,
+                    amount: Number(tx.amount || 0),
+                    method: tx.method ? String(tx.method).replace(/_/g, ' ') : 'Online Payment',
+                    status: tx.status || 'pending'
+                })),
+                ...(btData || []).map((bt: any) => ({
+                    id: bt.id,
+                    reference: `BT-${String(bt.id).slice(0, 8).toUpperCase()}`,
+                    title: bt.target_tier
+                        ? `${String(bt.target_tier).toUpperCase()} Tier / Boost`
+                        : (bt.notes || "Bank Transfer"),
+                    date: new Date(bt.created_at).toLocaleDateString('en-NG', { month: 'short', day: 'numeric', year: 'numeric' }),
+                    rawDate: bt.created_at,
+                    amount: Number(bt.amount || 0),
+                    method: 'Bank Transfer',
+                    status: bt.status || 'pending'
+                }))
+            ].sort((a, b) => new Date(b.rawDate).getTime() - new Date(a.rawDate).getTime());
+
+            setInvoices(combined);
             setIsLoading(false);
         };
-        fetchProfile();
+        fetchProfileAndBilling();
     }, [supabase]);
 
     const handleSaveAccount = async () => {
@@ -215,19 +287,61 @@ export default function SettingsPage() {
         </div>
     );
 
+    const activePlanId = profile?.plan_id || "starter";
+    const activePlan = plans.find((p) => p.id === activePlanId);
+    const activePlanName = activePlan?.name || (activePlanId.charAt(0).toUpperCase() + activePlanId.slice(1));
+    const activePlanPrice = Number(activePlan?.price ?? 0);
+    const activePlanPeriod = activePlan?.period || "month";
+
+    const handleDownloadInvoice = (inv: Invoice) => {
+        const content = [
+            "EVENTLY - PAYMENT INVOICE",
+            "=========================",
+            `Reference: ${inv.reference}`,
+            `Item: ${inv.title}`,
+            `Date: ${inv.date}`,
+            `Method: ${inv.method}`,
+            `Amount: ₦${inv.amount.toLocaleString()}`,
+            `Status: ${inv.status.toUpperCase()}`,
+            `Account: ${fullName || email}`
+        ].join("\n");
+
+        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${inv.reference}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
+
     const renderBilling = () => (
         <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
             <Card className="bg-gradient-to-br from-charcoal/5 to-gold/10 border-gold/20 p-8 text-center md:text-left">
                 <div className="flex flex-col md:flex-row justify-between items-center gap-6">
                     <div>
                         <span className="px-3 py-1 bg-charcoal text-cream text-[10px] font-bold uppercase tracking-widest rounded-full mb-4 inline-block">
-                            Current Plan: Professional
+                            Current Plan: {activePlanName}
                         </span>
-                        <h3 className="text-3xl font-extrabold mb-2 text-foreground">$49<span className="text-lg font-normal text-muted-foreground">/month</span></h3>
-                        <p className="text-sm text-muted-foreground">Next billing date: April 24, 2026</p>
-
+                        <h3 className="text-3xl font-extrabold mb-2 text-foreground">
+                            {activePlanPrice > 0 ? (
+                                <>
+                                    ₦{activePlanPrice.toLocaleString()}
+                                    <span className="text-lg font-normal text-muted-foreground">/{activePlanPeriod}</span>
+                                </>
+                            ) : (
+                                <>Free</>
+                            )}
+                        </h3>
+                        <p className="text-sm text-muted-foreground">
+                            {profile?.subscription_end_date
+                                ? `Next billing date: ${new Date(profile.subscription_end_date).toLocaleDateString('en-NG', { month: 'long', day: 'numeric', year: 'numeric' })}`
+                                : "Free Forever Tier"}
+                        </p>
                     </div>
-                    <Button className="bg-charcoal text-cream hover:bg-charcoal/80">Upgrade Plan</Button>
+                    <Link href="/payout">
+                        <Button className="bg-charcoal text-cream hover:bg-charcoal/80">Upgrade Plan</Button>
+                    </Link>
                 </div>
             </Card>
 
@@ -235,26 +349,56 @@ export default function SettingsPage() {
                 <h4 className="font-bold flex items-center gap-2">
                     <History size={18} /> Recent Invoices
                 </h4>
-                {[
-                    { id: "INV-001", date: "Mar 24, 2026", amount: "$49.00", status: "Paid" },
-                    { id: "INV-002", date: "Feb 24, 2026", amount: "$49.00", status: "Paid" },
-                ].map((inv: Invoice, i: number) => (
-                    <div key={i} className="flex items-center justify-between p-4 bg-foreground/[0.03] border border-foreground/10 rounded-2xl">
-                        <div className="flex items-center gap-4">
-                            <div className="w-10 h-10 rounded-xl bg-green-500/10 flex items-center justify-center text-green-400">
-                                <CheckCircle2 size={20} />
-                            </div>
-                            <div>
-                                <p className="font-bold text-sm">{inv.id}</p>
-                                <p className="text-xs text-gray-500">{inv.date}</p>
-                            </div>
-                        </div>
-                        <div className="text-right">
-                            <p className="font-bold text-sm">{inv.amount}</p>
-                            <button className="text-[10px] font-bold text-blue-400 hover:underline">Download PDF</button>
-                        </div>
+                {invoices.length === 0 ? (
+                    <div className="p-8 text-center bg-foreground/[0.02] border border-foreground/10 rounded-2xl">
+                        <FileText className="mx-auto text-muted-foreground/30 mb-3" size={28} />
+                        <p className="text-sm font-medium text-muted-foreground">No invoices or payment history yet.</p>
+                        <p className="text-xs text-muted-foreground/70 mt-1">Your tier upgrades and ad boost payments will appear here.</p>
                     </div>
-                ))}
+                ) : (
+                    invoices.map((inv: Invoice) => {
+                        const statusLower = inv.status.toLowerCase();
+                        const isSuccess = statusLower === "completed" || statusLower === "approved" || statusLower === "paid";
+                        const isFailed = statusLower === "failed" || statusLower === "declined";
+
+                        return (
+                            <div key={inv.id} className="flex items-center justify-between gap-4 p-4 bg-foreground/[0.03] border border-foreground/10 rounded-2xl">
+                                <div className="flex items-center gap-4 min-w-0">
+                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                        isSuccess ? "bg-green-500/10 text-green-500" :
+                                        isFailed ? "bg-red-500/10 text-red-500" :
+                                        "bg-amber-500/10 text-amber-500"
+                                    }`}>
+                                        {isSuccess ? <CheckCircle2 size={20} /> : isFailed ? <XCircle size={20} /> : <Clock size={20} />}
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="font-bold text-sm truncate">{inv.title}</p>
+                                        <p className="text-xs text-muted-foreground truncate">
+                                            {inv.reference} · {inv.date} · <span className="capitalize">{inv.method}</span>
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                    <p className="font-bold text-sm">₦{inv.amount.toLocaleString()}</p>
+                                    <div className="flex items-center justify-end gap-2 mt-0.5">
+                                        <span className={`text-[10px] font-bold uppercase tracking-wider ${
+                                            isSuccess ? "text-green-500" : isFailed ? "text-red-500" : "text-amber-500"
+                                        }`}>
+                                            {inv.status}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDownloadInvoice(inv)}
+                                            className="text-[10px] font-bold text-blue-400 hover:underline"
+                                        >
+                                            Download
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })
+                )}
             </div>
         </div>
     );

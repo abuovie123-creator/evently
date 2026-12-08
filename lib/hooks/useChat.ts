@@ -81,6 +81,9 @@ export function useChat(conversationId: string | null) {
             return { ok: false, error: messageError.message };
         }
 
+        // Replying to a conversation implies the user has read any incoming messages
+        await markAsRead(senderId);
+
         return { ok: true };
     };
 
@@ -209,6 +212,10 @@ export function useChat(conversationId: string | null) {
                 .eq('user_id', userId)
                 .eq('type', 'message_new')
                 .eq('is_read', false);
+
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('messages-read', { detail: { conversationId } }));
+            }
         }
     }, [conversationId, supabase]);
 

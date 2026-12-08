@@ -308,6 +308,7 @@ export function DashboardSidebar() {
     const [menuSearch, setMenuSearch] = useState("");
 
     const supabase = useMemo(() => createClient(), []);
+    const fetchUnreadRef = React.useRef<(() => Promise<void>) | null>(null);
 
     useEffect(() => {
         const init = async () => {
@@ -348,6 +349,7 @@ export function DashboardSidebar() {
 
                     setUnreadCount(count || 0);
                 };
+                fetchUnreadRef.current = fetchUnread;
                 fetchUnread();
 
                 const { data: links } = await supabase
@@ -361,8 +363,14 @@ export function DashboardSidebar() {
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => fetchUnread())
                     .subscribe();
 
+                const handleMessagesRead = () => {
+                    fetchUnread();
+                };
+                window.addEventListener('messages-read', handleMessagesRead);
+
                 return () => {
                     supabase.removeChannel(subscription);
+                    window.removeEventListener('messages-read', handleMessagesRead);
                 };
             }
         };
@@ -374,8 +382,13 @@ export function DashboardSidebar() {
 
         return () => {
             if (cleanup) cleanup();
+            fetchUnreadRef.current = null;
         };
     }, [supabase]);
+
+    useEffect(() => {
+        fetchUnreadRef.current?.();
+    }, [pathname]);
 
     const toggleSubMenu = (label: string) => {
         setOpenSubMenus(prev => ({ ...prev, [label]: !prev[label] }));

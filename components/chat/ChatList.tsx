@@ -33,6 +33,18 @@ export function ChatList({ currentUserId, onSelectConversation, activeId, initia
     onSelectRef.current = onSelectConversation;
     const activeIdRef = useRef<string | undefined>(activeId);
     activeIdRef.current = activeId;
+    const convIdsRef = useRef<string[]>([]);
+
+    // Clear unread count immediately when a conversation becomes active
+    useEffect(() => {
+        if (!activeId) return;
+        setUnreadCounts(prev => {
+            if (!prev[activeId]) return prev;
+            const next = { ...prev };
+            delete next[activeId];
+            return next;
+        });
+    }, [activeId]);
 
     useEffect(() => {
         const fetchUnreadCounts = async (convIds: string[]) => {
@@ -81,7 +93,9 @@ export function ChatList({ currentUserId, onSelectConversation, activeId, initia
                     };
                 });
                 setConversations(formatted);
-                await fetchUnreadCounts(formatted.map((c: Conversation) => c.id));
+                const convIds = formatted.map((c: Conversation) => c.id);
+                convIdsRef.current = convIds;
+                await fetchUnreadCounts(convIds);
                 if (initialConvId && autoSelectedIdRef.current !== initialConvId) {
                     const matched = formatted.find((c: Conversation) => c.id === initialConvId);
                     if (matched) {
@@ -141,18 +155,29 @@ export function ChatList({ currentUserId, onSelectConversation, activeId, initia
                 } else if (payload.eventType === 'UPDATE') {
                     const updatedMsg = payload.new as any;
                     if (updatedMsg.is_read && updatedMsg.sender_id !== currentUserId) {
-                        setConversations(prev => {
-                            fetchUnreadCounts(prev.map(c => c.id));
-                            return prev;
-                        });
+                        fetchUnreadCounts(convIdsRef.current);
                     }
                 }
             })
             .subscribe();
 
+        const handleMessagesRead = (e: Event) => {
+            const convId = (e as CustomEvent<{ conversationId?: string }>).detail?.conversationId;
+            if (!convId) return;
+            setUnreadCounts(prev => {
+                if (!prev[convId]) return prev;
+                const next = { ...prev };
+                delete next[convId];
+                return next;
+            });
+        };
+
+        window.addEventListener('messages-read', handleMessagesRead);
+
         return () => {
             supabase.removeChannel(subscription);
             supabase.removeChannel(messagesSub);
+            window.removeEventListener('messages-read', handleMessagesRead);
         };
     }, [currentUserId, supabase, initialConvId]);
 

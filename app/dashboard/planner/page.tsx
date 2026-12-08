@@ -638,14 +638,14 @@ export default function PlannerDashboard() {
 
     return (
         <div className="space-y-12 animate-in fade-in duration-700">
-            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 bg-white/60 border border-border/50 backdrop-blur-md p-6 md:p-8 rounded-3xl text-foreground shadow-xl shadow-charcoal/5 hover:border-charcoal/20 transition-all duration-500 animate-in fade-in slide-in-from-top-4">
-                <div className="flex-1 min-w-0">
-                    <h1 className="text-3xl md:text-4xl font-black tracking-tight mb-2 truncate">
+            <div className="flex flex-col items-center text-center gap-6 bg-white/60 border border-border/50 backdrop-blur-md p-6 md:p-8 rounded-3xl text-foreground shadow-xl shadow-charcoal/5 hover:border-charcoal/20 transition-all duration-500 animate-in fade-in slide-in-from-top-4">
+                <div className="w-full max-w-2xl min-w-0">
+                    <h1 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight mb-2 break-words">
                         Welcome back, <span className="bg-gradient-to-r from-amber-400 to-amber-200 bg-clip-text text-transparent">{userName}</span>!
                     </h1>
-                    <p className="text-muted-foreground text-xs md:text-sm truncate font-light">Here's a look at your platform performance over the last 7 days.</p>
+                    <p className="text-muted-foreground text-xs md:text-sm font-light break-words">Here's a look at your platform performance over the last 7 days.</p>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-4 w-full lg:w-auto">
+                <div className="flex flex-col sm:flex-row justify-center gap-4 w-full sm:w-auto">
                     <Link href="/dashboard/planner/profile" className="w-full sm:w-auto">
                         <Button variant="outline" className="w-full h-12 rounded-3xl font-bold border-border hover:bg-white/5">
                             Edit Profile Handle

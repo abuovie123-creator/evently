@@ -86,8 +86,14 @@ export function NotificationBell() {
         };
 
         const cleanup = subscribeToNotifications();
+        const handleMessagesRead = () => {
+            fetchNotifications();
+        };
+        window.addEventListener('messages-read', handleMessagesRead);
+
         return () => {
             cleanup.then(fn => fn && fn());
+            window.removeEventListener('messages-read', handleMessagesRead);
         };
     }, [supabase, fetchNotifications, showToast]);
 
@@ -219,7 +225,7 @@ export function NotificationBell() {
                                                             }}
                                                             className="text-[9px] font-bold uppercase tracking-widest text-forest hover:text-charcoal block pt-2 transition-colors"
                                                         >
-                                                            View Statement
+                                                            View
                                                         </a>
                                                     )}
                                                 </div>

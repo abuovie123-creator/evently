@@ -133,10 +133,7 @@ export default function ClientEventsPage() {
                                 type="month"
                                 title="Filter by month"
                                 value={monthFilter}
-                                onChange={(e) => {
-                                    setMonthFilter(e.target.value);
-                                    setDateFilter(""); // Clear date if month is used
-                                }}
+                                onChange={(e) => setMonthFilter(e.target.value)}
                                 className="block h-12 w-full min-w-0 max-w-full box-border overflow-hidden appearance-none px-3 rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer [&::-webkit-date-and-time-value]:text-left [&::-webkit-datetime-edit]:min-w-0 [&::-webkit-datetime-edit]:overflow-hidden"
                             />
                         </div>
@@ -145,10 +142,7 @@ export default function ClientEventsPage() {
                                 type="date"
                                 title="Filter by specific date"
                                 value={dateFilter}
-                                onChange={(e) => {
-                                    setDateFilter(e.target.value);
-                                    setMonthFilter(""); // Clear month if date is used
-                                }}
+                                onChange={(e) => setDateFilter(e.target.value)}
                                 className="block h-12 w-full min-w-0 max-w-full box-border overflow-hidden appearance-none px-3 rounded-xl bg-surface border-om-border/30 focus:border-charcoal font-sans text-sm text-charcoal/80 cursor-pointer [&::-webkit-date-and-time-value]:text-left [&::-webkit-datetime-edit]:min-w-0 [&::-webkit-datetime-edit]:overflow-hidden"
                             />
                         </div>

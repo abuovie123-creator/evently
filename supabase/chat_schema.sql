@@ -94,6 +94,26 @@ CREATE POLICY "Users can send messages to their conversations"
         )
     );
 
+DROP POLICY IF EXISTS "Users can mark messages in their conversations as read" ON public.messages;
+CREATE POLICY "Users can mark messages in their conversations as read"
+    ON public.messages FOR UPDATE
+    USING (
+        sender_id != auth.uid() AND
+        EXISTS (
+            SELECT 1 FROM public.conversations
+            WHERE id = messages.conversation_id
+            AND (client_id = auth.uid() OR planner_id = auth.uid())
+        )
+    )
+    WITH CHECK (
+        sender_id != auth.uid() AND
+        EXISTS (
+            SELECT 1 FROM public.conversations
+            WHERE id = messages.conversation_id
+            AND (client_id = auth.uid() OR planner_id = auth.uid())
+        )
+    );
+
 -- 7. Trigger to Update Conversation Last Message
 CREATE OR REPLACE FUNCTION public.handle_new_message() 
 RETURNS TRIGGER AS $$
