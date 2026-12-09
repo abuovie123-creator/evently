@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getGatewayRuntimeConfig } from '@/lib/server/gateways';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,8 +9,14 @@ export async function POST(req: Request) {
         const billingCycle = cycle === 'yearly' ? 'yearly' : 'monthly';
         const origin = new URL(req.url).origin;
 
-        // 1. Secret Key Check
-        const secretKey = process.env.FLUTTERWAVE_SECRET_KEY;
+        // 1. Gateway Enable & Secret Key Check
+        const { enabled, secretKey } = await getGatewayRuntimeConfig('flutterwave');
+        if (!enabled) {
+            return NextResponse.json(
+                { error: "Flutterwave is currently disabled by the administrator." },
+                { status: 403 }
+            );
+        }
         if (!secretKey) {
             // For Sandbox/Demo mode if key is missing, mock success
             console.warn("FLUTTERWAVE_SECRET_KEY not found. Operating in mock mode.");

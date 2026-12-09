@@ -2,6 +2,7 @@
 
 import { AdminNotificationBell } from "@/components/AdminNotificationBell";
 import { useState, useCallback, useEffect } from "react";
+import { DEFAULT_GATEWAY_KEYS, GatewayId, GatewayKeysConfig, normalizeGatewayKeys } from "@/lib/gateways";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -120,13 +121,9 @@ export default function AdminDashboard() {
     const [openDropdownUserId, setOpenDropdownUserId] = useState<string | null>(null);
 
     // Payment Gateway State
-    const [selectedGateway, setSelectedGateway] = useState<"paystack" | "flutterwave" | "manual">("paystack");
+    const [selectedGateway, setSelectedGateway] = useState<GatewayId>("paystack");
     const [isLiveMode, setIsLiveMode] = useState(false);
-    const [gatewayKeys, setGatewayKeys] = useState({
-        paystack: { publicKey: "", secretKey: "", webhookSecret: "" },
-        flutterwave: { publicKey: "", secretKey: "", webhookSecret: "" },
-        manual: { bankName: "", accountNumber: "", accountName: "", additionalInfo: "" },
-    });
+    const [gatewayKeys, setGatewayKeys] = useState<GatewayKeysConfig>(DEFAULT_GATEWAY_KEYS);
 
     // Subscription Plans State
     const [plans, setPlans] = useState<SubscriptionPlan[]>([
@@ -328,7 +325,7 @@ export default function AdminDashboard() {
                 if (psData.branding) setBranding(psData.branding);
                 if (psData.kyc_requirements) setKycRequirements(psData.kyc_requirements);
                 if (psData.features) setFeatures(psData.features);
-                if (psData.gateway_keys) setGatewayKeys(psData.gateway_keys);
+                if (psData.gateway_keys) setGatewayKeys(normalizeGatewayKeys(psData.gateway_keys));
                 if (psData.admin_username) setAdminUserUpdate(psData.admin_username);
                 if (psData.subscription_plans) setPlans(psData.subscription_plans.map((p: any) => ({
                     ...p,
@@ -483,6 +480,32 @@ export default function AdminDashboard() {
             showToast(`Failed to update feature`, "error");
         } else {
             showToast(`${String(key).replace(/([A-Z])/g, ' $1').replace(/^./, (str: string) => str.toUpperCase())} ${newState ? 'Enabled' : 'Disabled'}`, newState ? "success" : "info");
+        }
+    };
+
+    const handleGatewayToggle = async (gw: GatewayId) => {
+        const nextEnabled = !(gatewayKeys[gw].enabled !== false);
+        const updatedGateways: GatewayKeysConfig = {
+            ...gatewayKeys,
+            [gw]: {
+                ...gatewayKeys[gw],
+                enabled: nextEnabled,
+            },
+        };
+        setGatewayKeys(updatedGateways);
+
+        const supabase = createClient();
+        const { error } = await supabase
+            .from('platform_settings')
+            .upsert({ id: 'default', gateway_keys: updatedGateways });
+
+        const label = gw === 'manual' ? 'Bank Transfer' : gw.charAt(0).toUpperCase() + gw.slice(1);
+        if (error) {
+            showToast(`Failed to update ${label} status`, "error");
+            setGatewayKeys(gatewayKeys);
+            logError(`Failed to toggle gateway ${gw}`, error);
+        } else {
+            showToast(`${label} is now ${nextEnabled ? 'enabled' : 'disabled'}`, nextEnabled ? "success" : "info");
         }
     };
 
@@ -1444,30 +1467,56 @@ export default function AdminDashboard() {
                             {/* Gateway Selector */}
                             <div className="space-y-4">
                                 <label className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Select Gateway</label>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                                     {([
                                         { id: "paystack" as const, name: "Paystack", color: "from-blue-500 to-blue-600" },
                                         { id: "flutterwave" as const, name: "Flutterwave", color: "from-orange-500 to-amber-500" },
+                                        { id: "korapay" as const, name: "Korapay", color: "from-indigo-500 to-purple-600" },
                                         { id: "manual" as const, name: "Bank Transfer", color: "from-green-500 to-emerald-500" },
-                                    ]).map((gw) => (
-                                        <button
-                                            key={gw.id}
-                                            onClick={() => setSelectedGateway(gw.id)}
-                                            className={`p-4 rounded-2xl border-2 transition-all text-center space-y-2 ${selectedGateway === gw.id
-                                                ? "border-white/30 bg-white/5 shadow-lg"
-                                                : "border-white/5 hover:border-white/15 hover:bg-white/[0.02]"
-                                                }`}
-                                        >
-                                            <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gw.color} flex items-center justify-center mx-auto shadow-lg`}>
-                                                {gw.id === "manual" ? <Building2 size={18} className="text-white" /> : <CreditCard size={18} className="text-white" />}
-                                            </div>
-                                            <span className="text-xs font-bold block">{gw.name}</span>
-                                            {selectedGateway === gw.id && (
-                                                <div className="w-2 h-2 bg-green-400 rounded-full mx-auto animate-pulse" />
-                                            )}
-                                        </button>
-                                    ))}
+                                    ]).map((gw) => {
+                                        const isEnabled = gatewayKeys[gw.id].enabled !== false;
+                                        return (
+                                            <button
+                                                key={gw.id}
+                                                onClick={() => setSelectedGateway(gw.id)}
+                                                className={`p-4 rounded-2xl border-2 transition-all text-center space-y-2 ${selectedGateway === gw.id
+                                                    ? "border-white/30 bg-white/5 shadow-lg"
+                                                    : "border-white/5 hover:border-white/15 hover:bg-white/[0.02]"
+                                                    } ${!isEnabled ? "opacity-60" : ""}`}
+                                            >
+                                                <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gw.color} flex items-center justify-center mx-auto shadow-lg`}>
+                                                    {gw.id === "manual" ? <Building2 size={18} className="text-white" /> : <CreditCard size={18} className="text-white" />}
+                                                </div>
+                                                <span className="text-xs font-bold block">{gw.name}</span>
+                                                <span className={`inline-block text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full ${isEnabled ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-400"}`}>
+                                                    {isEnabled ? "Active" : "Off"}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
+                            </div>
+
+                            {/* Enable / Disable Selected Gateway */}
+                            <div className="flex items-center justify-between p-4 glass-panel rounded-xl border-white/5">
+                                <div>
+                                    <p className="text-sm font-bold">
+                                        {selectedGateway === "manual" ? "Bank Transfer" : selectedGateway.charAt(0).toUpperCase() + selectedGateway.slice(1)} Status
+                                    </p>
+                                    <p className="text-[10px] text-gray-500">
+                                        {gatewayKeys[selectedGateway].enabled !== false
+                                            ? "Visible and available to users at checkout"
+                                            : "Hidden and disabled at checkout"}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    aria-label={`Toggle ${selectedGateway} gateway`}
+                                    onClick={() => handleGatewayToggle(selectedGateway)}
+                                    className={`w-12 h-6 rounded-full transition-all relative ${gatewayKeys[selectedGateway].enabled !== false ? "bg-green-500" : "bg-white/10"}`}
+                                >
+                                    <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${gatewayKeys[selectedGateway].enabled !== false ? "right-1" : "left-1"}`} />
+                                </button>
                             </div>
 
                             {/* Live/Test Mode Toggle */}

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { normalizePlanId, sortPlansByTier, getTierPriorityRank, getNextUpgradeTier, PlanTierId } from "@/lib/plans";
+import { AutoGatewayId, DEFAULT_GATEWAY_KEYS, GatewayKeysConfig, normalizeGatewayKeys } from "@/lib/gateways";
 
 function PayoutContent() {
     const searchParams = useSearchParams();
@@ -37,7 +38,7 @@ function PayoutContent() {
     const [user, setUser] = useState<any>(null);
     const [currentPlanId, setCurrentPlanId] = useState<PlanTierId>("starter");
 
-    const [gatewayKeys, setGatewayKeys] = useState<any>(null);
+    const [gatewayKeys, setGatewayKeys] = useState<GatewayKeysConfig>(DEFAULT_GATEWAY_KEYS);
 
     useEffect(() => {
         const initCheckout = async () => {
@@ -88,7 +89,15 @@ function PayoutContent() {
             }
 
             if (settings?.gateway_keys) {
-                setGatewayKeys(settings.gateway_keys);
+                const normalized = normalizeGatewayKeys(settings.gateway_keys);
+                setGatewayKeys(normalized);
+                const hasAuto =
+                    normalized.paystack.enabled !== false ||
+                    normalized.flutterwave.enabled !== false ||
+                    normalized.korapay.enabled !== false;
+                if (!hasAuto && normalized.manual.enabled !== false) {
+                    setSelectedMethod("manual");
+                }
             }
             setIsLoading(false);
         };
@@ -102,11 +111,19 @@ function PayoutContent() {
         setAmount(String(cycle === "yearly" ? base * 10 : base));
     };
 
-    const manualDetails = gatewayKeys?.manual || {
-        bankName: "Standard Chartered Bank",
-        accountNumber: "1234567890",
-        accountName: "Evently Platform Ltd"
-    };
+    const isPaystackEnabled = gatewayKeys.paystack.enabled !== false;
+    const isFlutterwaveEnabled = gatewayKeys.flutterwave.enabled !== false;
+    const isKorapayEnabled = gatewayKeys.korapay.enabled !== false;
+    const isManualEnabled = gatewayKeys.manual.enabled !== false;
+    const hasAnyAutoGateway = isPaystackEnabled || isFlutterwaveEnabled || isKorapayEnabled;
+
+    const enabledAutoGatewayLabels = [
+        isPaystackEnabled ? "Paystack" : null,
+        isFlutterwaveEnabled ? "Flutterwave" : null,
+        isKorapayEnabled ? "Korapay" : null,
+    ].filter(Boolean) as string[];
+
+    const manualDetails = gatewayKeys.manual;
 
     const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
@@ -166,7 +183,7 @@ function PayoutContent() {
         }
     };
 
-    const handleGatewayCheckout = async (gateway: "paystack" | "flutterwave") => {
+    const handleGatewayCheckout = async (gateway: AutoGatewayId) => {
         setIsSubmitting(true);
         try {
             const response = await fetch(`/api/checkout/${gateway}`, {
@@ -297,38 +314,52 @@ function PayoutContent() {
                                 Select Payment Method
                             </h3>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <button
-                                    onClick={() => setSelectedMethod("gateway")}
-                                    className={`p-6 border transition-all text-left space-y-3 rounded-none ${selectedMethod === "gateway"
-                                        ? "border-[#C4A55A] bg-white shadow-xl"
-                                        : "border-[#D4C5A9]/30 hover:border-[#C4A55A]/50 bg-[#F5F0E8]"
-                                        }`}
-                                >
-                                    <div className="w-10 h-10 rounded-full bg-[#1A2E1A] flex items-center justify-center text-[#F5F0E8]">
-                                        <Zap size={20} />
-                                    </div>
-                                    <span className="font-serif text-lg block text-[#1C1A16]">Pay Instant (ATM/Transfer)</span>
-                                    <p className="text-xs text-[#6B5E4E] font-light">Pay via Paystack or Flutterwave</p>
-                                </button>
+                            {!hasAnyAutoGateway && !isManualEnabled ? (
+                                <div className="p-6 bg-white border border-[#D4C5A9]/40 text-center space-y-2">
+                                    <AlertCircle className="mx-auto text-[#8B7355]" size={24} />
+                                    <p className="font-serif text-lg text-[#1C1A16]">Checkout Unavailable</p>
+                                    <p className="text-xs text-[#6B5E4E]">No payment methods are currently enabled. Please contact support.</p>
+                                </div>
+                            ) : (
+                                <div className={`grid grid-cols-1 ${hasAnyAutoGateway && isManualEnabled ? "sm:grid-cols-2" : ""} gap-4`}>
+                                    {hasAnyAutoGateway && (
+                                        <button
+                                            onClick={() => setSelectedMethod("gateway")}
+                                            className={`p-6 border transition-all text-left space-y-3 rounded-none ${selectedMethod === "gateway"
+                                                ? "border-[#C4A55A] bg-white shadow-xl"
+                                                : "border-[#D4C5A9]/30 hover:border-[#C4A55A]/50 bg-[#F5F0E8]"
+                                                }`}
+                                        >
+                                            <div className="w-10 h-10 rounded-full bg-[#1A2E1A] flex items-center justify-center text-[#F5F0E8]">
+                                                <Zap size={20} />
+                                            </div>
+                                            <span className="font-serif text-lg block text-[#1C1A16]">Pay Instant (ATM/Transfer)</span>
+                                            <p className="text-xs text-[#6B5E4E] font-light">
+                                                Pay via {enabledAutoGatewayLabels.join(", ")}
+                                            </p>
+                                        </button>
+                                    )}
 
-                                <button
-                                    onClick={() => setSelectedMethod("manual")}
-                                    className={`p-6 border transition-all text-left space-y-3 rounded-none ${selectedMethod === "manual"
-                                        ? "border-[#C4A55A] bg-white shadow-xl"
-                                        : "border-[#D4C5A9]/30 hover:border-[#C4A55A]/50 bg-[#F5F0E8]"
-                                        }`}
-                                >
-                                    <div className="w-10 h-10 rounded-full bg-[#8B7355] flex items-center justify-center text-[#F5F0E8]">
-                                        <Building2 size={20} />
-                                    </div>
-                                    <span className="font-serif text-lg block text-[#1C1A16]">Manual Bank Transfer</span>
-                                    <p className="text-xs text-[#6B5E4E] font-light">Upload receipt for admin approval</p>
-                                </button>
-                            </div>
+                                    {isManualEnabled && (
+                                        <button
+                                            onClick={() => setSelectedMethod("manual")}
+                                            className={`p-6 border transition-all text-left space-y-3 rounded-none ${selectedMethod === "manual"
+                                                ? "border-[#C4A55A] bg-white shadow-xl"
+                                                : "border-[#D4C5A9]/30 hover:border-[#C4A55A]/50 bg-[#F5F0E8]"
+                                                }`}
+                                        >
+                                            <div className="w-10 h-10 rounded-full bg-[#8B7355] flex items-center justify-center text-[#F5F0E8]">
+                                                <Building2 size={20} />
+                                            </div>
+                                            <span className="font-serif text-lg block text-[#1C1A16]">Manual Bank Transfer</span>
+                                            <p className="text-xs text-[#6B5E4E] font-light">Upload receipt for admin approval</p>
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                         </section>
 
-                        {selectedMethod === "manual" && (
+                        {selectedMethod === "manual" && isManualEnabled && (
                             <section className="space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
                                 <div className="p-6 bg-white border border-[#D4C5A9]/30 rounded-none space-y-4">
                                     <div className="flex gap-4">
@@ -393,7 +424,7 @@ function PayoutContent() {
                             </section>
                         )}
 
-                        {selectedMethod === "gateway" && (
+                        {selectedMethod === "gateway" && hasAnyAutoGateway && (
                             <section className="space-y-6 animate-in fade-in slide-in-from-top-4 duration-500">
                                 <div className="p-10 bg-white border border-[#D4C5A9]/30 rounded-none text-center space-y-6 shadow-xl">
                                     <div className="w-20 h-20 bg-[#F5F0E8] rounded-full flex items-center justify-center mx-auto text-[#8B7355]">
@@ -406,20 +437,33 @@ function PayoutContent() {
                                         </p>
                                     </div>
                                     <div className="space-y-3 w-full max-w-sm mx-auto">
-                                        <Button
-                                            className="w-full h-14 bg-[#1A2E1A] hover:bg-[#2C3A2E] rounded-none text-white font-bold uppercase tracking-widest text-[10px]"
-                                            onClick={() => handleGatewayCheckout("paystack")}
-                                            disabled={isSubmitting}
-                                        >
-                                            {isSubmitting ? "Initializing..." : `Pay ₦${Number(selectedTier?.price || 0).toLocaleString()} with Paystack`}
-                                        </Button>
-                                        <Button
-                                            className="w-full h-14 bg-white border border-[#1C1A16] hover:bg-[#F5F0E8] rounded-none text-[#1C1A16] font-bold uppercase tracking-widest text-[10px]"
-                                            onClick={() => handleGatewayCheckout("flutterwave")}
-                                            disabled={isSubmitting}
-                                        >
-                                            {isSubmitting ? "Initializing..." : `Pay ₦${Number(selectedTier?.price || 0).toLocaleString()} with Flutterwave`}
-                                        </Button>
+                                        {isPaystackEnabled && (
+                                            <Button
+                                                className="w-full h-14 bg-[#1A2E1A] hover:bg-[#2C3A2E] rounded-none text-white font-bold uppercase tracking-widest text-[10px]"
+                                                onClick={() => handleGatewayCheckout("paystack")}
+                                                disabled={isSubmitting}
+                                            >
+                                                {isSubmitting ? "Initializing..." : `Pay ₦${Number(amount || 0).toLocaleString()} with Paystack`}
+                                            </Button>
+                                        )}
+                                        {isFlutterwaveEnabled && (
+                                            <Button
+                                                className="w-full h-14 bg-white border border-[#1C1A16] hover:bg-[#F5F0E8] rounded-none text-[#1C1A16] font-bold uppercase tracking-widest text-[10px]"
+                                                onClick={() => handleGatewayCheckout("flutterwave")}
+                                                disabled={isSubmitting}
+                                            >
+                                                {isSubmitting ? "Initializing..." : `Pay ₦${Number(amount || 0).toLocaleString()} with Flutterwave`}
+                                            </Button>
+                                        )}
+                                        {isKorapayEnabled && (
+                                            <Button
+                                                className="w-full h-14 bg-[#2C3A2E] hover:bg-[#1A2E1A] rounded-none text-white font-bold uppercase tracking-widest text-[10px]"
+                                                onClick={() => handleGatewayCheckout("korapay")}
+                                                disabled={isSubmitting}
+                                            >
+                                                {isSubmitting ? "Initializing..." : `Pay ₦${Number(amount || 0).toLocaleString()} with Korapay`}
+                                            </Button>
+                                        )}
                                     </div>
                                 </div>
                             </section>

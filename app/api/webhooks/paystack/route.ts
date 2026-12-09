@@ -1,31 +1,40 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import crypto from 'crypto';
+import {
+    fulfillGatewaySubscriptionUpgrade,
+    getGatewayRuntimeConfig,
+} from '@/lib/server/gateways';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
     try {
-        // Setup admin client bypassing Row Level Security for critical updates
-        const supabaseAdmin = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL!,
-            process.env.SUPABASE_SERVICE_ROLE_KEY!
-        );
+        const rawBody = await req.text();
+        const payload = JSON.parse(rawBody);
+        const signature = req.headers.get('x-paystack-signature');
 
-        const payload = await req.json();
+        const { secretKey, webhookSecret } = await getGatewayRuntimeConfig('paystack');
+        const hmacKey = webhookSecret || secretKey;
 
-        // 1. Verify Payment Authenticity
-        // For production, this requires verifying the crypto hash signature provided by the gateway 
-        // using the crypto library and the secret keys. Assuming the payload is verified here:
+        if (hmacKey && signature) {
+            const expected = crypto
+                .createHmac('sha512', hmacKey)
+                .update(rawBody)
+                .digest('hex');
+
+            if (expected !== signature) {
+                return NextResponse.json({ error: 'Invalid Paystack signature' }, { status: 401 });
+            }
+        }
 
         const status = payload.data?.status || payload.status;
 
         // Ensure successful payment criteria
         if (status === 'success' || status === 'successful') {
-
             // Extract the metadata attached during checkout initialization
             const profile_id = payload.data?.metadata?.custom_fields?.[0]?.value || payload.data?.meta?.profile_id;
             const tier_id = payload.data?.metadata?.custom_fields?.[1]?.value || payload.data?.meta?.tier_id;
-            const cycle = payload.data?.metadata?.custom_fields?.[2]?.value || payload.data?.meta?.cycle || 'monthly';
+            const cycle = (payload.data?.metadata?.custom_fields?.[2]?.value || payload.data?.meta?.cycle) === 'yearly' ? 'yearly' : 'monthly';
             const amount = payload.data?.amount;
 
             if (!profile_id || !tier_id) {
@@ -33,51 +42,16 @@ export async function POST(req: Request) {
                 return NextResponse.json({ error: "Invalid metadata" }, { status: 400 });
             }
 
-            // 2. Perform Account Upgrade
-            const futureDate = new Date();
-            if (cycle === 'yearly') {
-                futureDate.setFullYear(futureDate.getFullYear() + 1);
-            } else {
-                futureDate.setMonth(futureDate.getMonth() + 1);
-            }
+            const nairaAmount = amount ? Number(amount) / 100 : 0;
 
-            // Utilizing Service Role wrapper to penetrate auth policies from the backend
-            const { error: profileError } = await supabaseAdmin
-                .from('profiles')
-                .update({
-                    plan_id: tier_id,
-                    subscription_status: 'active',
-                    subscription_end_date: futureDate.toISOString()
-                })
-                .eq('id', profile_id);
-
-            if (profileError) throw profileError;
-
-            const nairaAmount = amount ? (amount / 100) : 0;
-
-            // 3. Log into transactions for automated billing & invoices
-            await supabaseAdmin
-                .from('transactions')
-                .insert({
-                    profile_id: profile_id,
-                    amount: nairaAmount,
-                    status: 'completed',
-                    method: 'paystack',
-                    plan_name: `${String(tier_id).toUpperCase()} (${cycle})`
-                });
-
-            // 4. Log into Bank Transfers ledger for Financial Auditing
-            const { error: ledgerError } = await supabaseAdmin
-                .from('bank_transfers')
-                .insert({
-                    profile_id: profile_id,
-                    amount: nairaAmount, // Converting kobo
-                    target_tier: tier_id,
-                    status: 'approved', // Auto-approved by gateway
-                    screenshot_url: `gateway_auto_generated_${Date.now()}` // Mock receipt identifier
-                });
-
-            if (ledgerError) throw ledgerError;
+            await fulfillGatewaySubscriptionUpgrade({
+                profileId: profile_id,
+                tierId: tier_id,
+                cycle,
+                amount: nairaAmount,
+                method: 'paystack',
+                referencePrefix: 'gateway_auto_generated',
+            });
 
             // Return 200 OK exclusively to prevent gateway retries
             return NextResponse.json({ message: "Webhook successfully executed and plan upgraded" }, { status: 200 });
